@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# macOS Home Network Segmented Diagnostic Script
-# Usage: ./diagnose_mac.sh [main_router_ip] [child_router_ip] [nas_ip]
+# 用法：./diagnose_mac.sh [主路由IPv4] [子路由IPv4] [NAS IPv4]
 
 set -u
 
@@ -8,48 +7,60 @@ MAIN_GW="${1:-}"
 CHILD_IP="${2:-}"
 NAS_IP="${3:-}"
 
-echo "=========================================="
-echo " 1. Active Route & Interface"
-echo "=========================================="
-DEFAULT_INFO=$(route -n get default 2>/dev/null || true)
-ACTIVE_IF=$(echo "$DEFAULT_INFO" | awk '/interface:/{print $2}')
-DETECTED_GW=$(echo "$DEFAULT_INFO" | awk '/gateway:/{print $2}')
-[ -z "$MAIN_GW" ] && MAIN_GW="$DETECTED_GW"
+route_field() {
+  awk -v field="$1:" '$1 == field {print $2; exit}'
+}
 
-echo "Active Interface : ${ACTIVE_IF:-unknown}"
-echo "Default Gateway  : ${MAIN_GW:-unknown}"
-
-echo ""
-echo "=========================================="
-echo " 2. Physical Layer (Ethernet & Wi-Fi)"
-echo "=========================================="
-echo "--- Ethernet (en0) ---"
-ifconfig en0 2>/dev/null | grep -E "inet |media:|status:" || echo "en0 not found"
-
-echo "--- Wi-Fi (en1) ---"
-ifconfig en1 2>/dev/null | grep -E "inet |status:" || echo "en1 not found"
-if ifconfig en1 2>/dev/null | grep -q "status: active"; then
-  system_profiler SPAirPortDataType 2>/dev/null | grep -A 10 "Current Network Information" | head -n 12 || true
+DEFAULT_INFO=$(route -n get -inet default 2>/dev/null || true)
+ACTIVE_IF=$(route_field interface <<< "$DEFAULT_INFO")
+if [ -z "$MAIN_GW" ]; then
+  case "$ACTIVE_IF" in
+    en*|bridge*) MAIN_GW=$(route_field gateway <<< "$DEFAULT_INFO") ;;
+  esac
 fi
 
-echo ""
-echo "=========================================="
-echo " 3. Segmented Ping (Idle Latency & Jitter)"
-echo "=========================================="
+echo "=== 1. 默认 IPv4 路由 ==="
+echo "出口接口：${ACTIVE_IF:-未知}"
+echo "局域网网关：${MAIN_GW:-未识别，可手动指定主路由 IPv4 地址}"
+
+echo
+echo "=== 2. 网卡状态和链路协商 ==="
+HW_PORTS=$(networksetup -listallhardwareports 2>/dev/null || true)
+WIFI_IF=$(awk -F ': ' '/^Hardware Port: (Wi-Fi|AirPort)$/ {getline; print $2; exit}' <<< "$HW_PORTS")
+if [ -n "$ACTIVE_IF" ]; then
+  echo "--- $ACTIVE_IF ---"
+  ifconfig "$ACTIVE_IF" 2>/dev/null | awk '/inet |media:|status:/'
+fi
+if [ -n "$WIFI_IF" ]; then
+  WIFI_STATUS=$(ifconfig "$WIFI_IF" 2>/dev/null | awk '/inet |media:|status:/')
+  if [ "$WIFI_IF" != "$ACTIVE_IF" ]; then
+    printf '%s\n' "--- $WIFI_IF ---" "$WIFI_STATUS"
+  fi
+  if grep -q "status: active" <<< "$WIFI_STATUS"; then
+    system_profiler SPAirPortDataType 2>/dev/null | grep -A 10 "Current Network Information" | head -n 12
+  fi
+fi
+
+echo
+echo "=== 3. 分段 Ping（空闲基线） ==="
 run_ping() {
   local label="$1"
   local target="$2"
-  echo "--- ${label} (${target}) ---"
-  ping -i 0.2 -c 10 "$target" 2>/dev/null | tail -n 3 || echo "Ping failed for ${target}"
+  local probe_if output
+  probe_if=$(route -n get -inet "$target" 2>/dev/null | route_field interface)
+  echo "--- $label ($target)，出口接口 ${probe_if:-未知} ---"
+  case "$probe_if" in
+    utun*|tun*|ppp*|ipsec*) echo "探测经过隧道，请结合 VPN/代理路径解读。" ;;
+  esac
+  output=$(ping -n -i 0.2 -c 10 -W 1000 -t 6 "$target" 2>&1)
+  printf '%s\n' "$output" | tail -n 3
 }
 
-[ -n "$CHILD_IP" ] && run_ping "Child Router" "$CHILD_IP"
-[ -n "$NAS_IP" ] && run_ping "Local NAS" "$NAS_IP"
-[ -n "$MAIN_GW" ] && run_ping "Main Router / Gateway" "$MAIN_GW"
-run_ping "Public DNS (AliDNS)" "223.5.5.5"
+[ -n "$CHILD_IP" ] && run_ping "Mesh 子节点" "$CHILD_IP"
+[ -n "$NAS_IP" ] && run_ping "局域网 NAS" "$NAS_IP"
+[ -n "$MAIN_GW" ] && run_ping "主路由或默认网关" "$MAIN_GW"
+run_ping "公网探测 AliDNS" "223.5.5.5"
 
-echo ""
-echo "=========================================="
-echo " 4. System Proxy & Bypass Configuration"
-echo "=========================================="
-scutil --proxy 2>/dev/null | grep -E "HTTPEnable|HTTPPort|SOCKSEnable|SOCKSPort|ExceptionsList|^[[:space:]]+[0-9]+ :" || true
+echo
+echo "=== 4. 系统代理和绕过配置 ==="
+scutil --proxy 2>/dev/null | grep -E "HTTPEnable|HTTPPort|HTTPSEnable|HTTPSPort|SOCKSEnable|SOCKSPort|ProxyAutoConfigEnable|ExceptionsList|^[[:space:]]+[0-9]+ :" || true
