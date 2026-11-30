@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
-# 用法：./diagnose_mac.sh [主路由IPv4] [子路由IPv4] [NAS IPv4]
+# 用法：./diagnose_mac.sh [--quick] [主路由IPv4] [子路由IPv4] [NAS IPv4]
 
 set -u
+
+QUICK=0
+PING_COUNT=10
+PING_TIMEOUT=6
+if [ "${1:-}" = "--quick" ]; then
+  QUICK=1
+  PING_COUNT=4
+  PING_TIMEOUT=3
+  shift
+fi
 
 MAIN_GW="${1:-}"
 CHILD_IP="${2:-}"
@@ -36,7 +46,7 @@ if [ -n "$WIFI_IF" ]; then
   if [ "$WIFI_IF" != "$ACTIVE_IF" ]; then
     printf '%s\n' "--- $WIFI_IF ---" "$WIFI_STATUS"
   fi
-  if grep -q "status: active" <<< "$WIFI_STATUS"; then
+  if [ "$QUICK" = 0 ] && grep -q "status: active" <<< "$WIFI_STATUS"; then
     system_profiler SPAirPortDataType 2>/dev/null | grep -A 10 "Current Network Information" | head -n 12
   fi
 fi
@@ -52,7 +62,7 @@ run_ping() {
   case "$probe_if" in
     utun*|tun*|ppp*|ipsec*) echo "探测经过隧道，请结合 VPN/代理路径解读。" ;;
   esac
-  output=$(ping -n -i 0.2 -c 10 -W 1000 -t 6 "$target" 2>&1)
+  output=$(ping -n -i 0.2 -c "$PING_COUNT" -W 1000 -t "$PING_TIMEOUT" "$target" 2>&1)
   printf '%s\n' "$output" | tail -n 3
 }
 

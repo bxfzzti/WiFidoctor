@@ -1,3 +1,4 @@
 interface:
   display_name: "家庭网络优化提速"
   short_description: "用 AI 查网速慢、Wi-Fi 掉线和延迟高的原因，免登录开始，按实测调整"
+  default_prompt: "用 $home-network-troubleshooter 帮我优化一下网速。"

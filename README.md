@@ -4,9 +4,9 @@
 
 装好 Skill 后，可以直接用这句话开始。
 
-> 帮我查查家里为什么网速慢。手机连 Wi-Fi 经常卡，先测局域网和公网，看看该从哪里查。
+> 帮我优化一下网速。
 
-**启动不需要登录路由器。** 先在有问题的设备上复现，对照本地网关、局域网服务和公网表现，把范围缩到接入、宽带出口、代理或应用。需要确认全家设备实时流量、实际 Mesh 拓扑、WAN 或 QoS 配置，以及需要改路由器设置时，再进后台。
+**启动不需要登录路由器。** AI 先快检当前连接、网关和公网延迟，尽快告诉你测到了什么、下一步优先查哪里。需要确认全家设备实时流量、实际 Mesh 拓扑、WAN 或 QoS 配置，以及需要改路由器设置时，再进后台。
 
 ## 包含内容
 
@@ -33,7 +33,9 @@ cp -R skills/home-network-troubleshooter .agents/skills/
 ### 手动运行 macOS 一键诊断脚本
 
 ```bash
-# 自动识别默认网关并运行基础诊断
+# 先看连接、路由、代理和短样本延迟
+./skills/home-network-troubleshooter/scripts/diagnose_mac.sh --quick
+# 运行完整基础诊断
 ./skills/home-network-troubleshooter/scripts/diagnose_mac.sh
 # 已知主路由、子路由或 NAS 地址时，也可以手动指定
 ./skills/home-network-troubleshooter/scripts/diagnose_mac.sh 192.168.31.1 192.168.31.33 192.168.31.36
