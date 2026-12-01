@@ -9,7 +9,6 @@
 **启动不需要登录路由器。** AI 先给一键测速与自动解读，拿到线索后按需做终端快检或局域网手机扫码测速。需要确认全家设备实时流量、实际 Mesh 拓扑、WAN 或 QoS 配置，以及需要改路由器设置时，再进后台。
 
 - **3 秒实时测速工作台**：**[https://speedtest.dayai.vip](https://speedtest.dayai.vip)**（手机/电脑通用，测完直接出解读并一键复制发给 AI）
-- **项目展示官网**：**[https://net.dayai.vip](https://net.dayai.vip)**（附 30 秒终端体检脚本与通用 AI 提示词）
 
 ## 包含内容
 
@@ -22,7 +21,6 @@
 - `skills/home-network-troubleshooter/references/mobile-and-speedtest-guide.md` 手机端自检与测速指纹速查表
 - `skills/home-network-troubleshooter/references/mesh-and-nas-pitfalls.md` Mesh 回程、无线频宽、NAS 和代理排查参考
 - `skills/home-network-troubleshooter/references/router-and-isp-guide.md` 主流品牌路由、光猫桥接与代理旁路速查表
-- `website/` 独立产品官网源码（已适配 Cloudflare Pages 部署至 `https://net.dayai.vip`）
 
 ## 快速安装
 
@@ -69,9 +67,3 @@ irm https://speedtest.dayai.vip/win.ps1 | iex
 ```
 
 使用 VPN 时，如果默认路由经过隧道，请填入实际的局域网网关。公网探测会标出所走接口。
-
-## 独立展示站部署
-
-官网地址：**[https://net.dayai.vip](https://net.dayai.vip)**
-
-详见 [website/README.md](website/README.md)，支持零依赖本地预览或推送 GitHub 后通过 Cloudflare Pages 免费托管。
