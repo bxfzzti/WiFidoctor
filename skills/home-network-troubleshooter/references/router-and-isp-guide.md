@@ -1,0 +1,52 @@
+# Consumer Router, ISP Optical Modem & Proxy Bypass Quick Reference
+
+Multi-vendor reference for diagnosing Chinese home broadband and multi-router setups without vendor lock-in.
+
+## 1. Mainstream Consumer Router Admin Quick Guide
+
+| Brand | Default Admin URL | Where to Check WAN Speed & Uplink | Where to Check Per-Device Traffic | Mesh / Repeater / Width Settings |
+| :--- | :--- | :--- | :--- | :--- |
+| **小米 / Redmi** | `http://192.168.31.1` or `miwifi.com` | 常用设置 → 上网设置 (check WAN rate & PPPoE/DHCP) | 终端设备 → sort by 实时网速 | 常用设置 → Wi-Fi 设置 (disable "双频合一" for testing, set `80MHz`); Mesh vs 无线中继 |
+| **华硕 ASUS** | `http://192.168.50.1` or `router.asus.com` | 网络地图 → 互联网状态 (WAN link rate & DDNS/IPv6) | 流量分析 → 流量监控 / 客户端列表 | 无线网络 → 专业设置 / AiMesh 节点绑定 (supports Roaming Assistant RSSI threshold!) |
+| **TP-Link / 水星** | `http://tplogin.cn` or `192.168.1.1` | 路由设置 → 上网设置 / WAN 口状态 | 终端管理 → 实时速率排序 | 无线设置 → 频宽 `80MHz`; 易展 Mesh 状态页 |
+| **华为 / 荣耀** | `http://192.168.3.1` | 我要上网 / 路由器信息 (WAN 协商速率) | 终端管理 → 查看实时上下行 | Wi-Fi 管理 → 5G 优选关闭以做测试，信道与频宽 |
+| **中兴 ZTE** | `http://192.168.5.1` | 网络状态 → 宽带信息 / 端口协商 | 终端设备 → 实时速率 | Wi-Fi 设置 → 频宽 `80MHz` / Mesh 拓扑图 |
+| **OpenWrt / iStoreOS** | `http://192.168.1.1` | 网络 → 接口 → WAN (`1000Mb/s` or `2500Mb/s`) | 状态 → 实时信息 / `nlbwmon` | 网络 → 无线 → 编辑 5GHz (`VHT80` / `HE80`), check SQM/QoS |
+
+---
+
+## 2. ISP Optical Modem (光猫) Pitfalls (移动 / 电信 / 联通)
+
+1. **The Wrong LAN Port Trap**:
+   - Many ISP optical modems have **only ONE Gigabit port (`LAN1` or marked `千兆口 / 1000M`)**. `LAN2`/`LAN3`/`LAN4` or `iTV` ports are often capped at **`100 Mbps`**.
+   - If WAN peak speed caps cleanly at `94–99 Mbps` while paying for `300M/500M/1000M`, check the optical modem port label and cable first.
+2. **Double NAT vs Bridge Mode**:
+   - If the optical modem dials PPPoE and the main router uses `DHCP`, you have Double NAT (`192.168.1.1 -> 192.168.31.1`). Usually fine for browsing, bad for remote desktop, P2P, and IPv6 inbound.
+   - **Rule**: Never switch the main router to `PPPoE` until you confirm the optical modem is in **Bridge Mode (桥接模式)** and you hold your exact PPPoE username & password.
+3. **Asymmetric Upload Ceiling**:
+   - Standard Chinese residential gigabit plans (`1000 Mbps` download) typically have **`30–50 Mbps` (`~4–6 MB/s`) upload**.
+   - Any background iCloud / Baidu Netdisk / NAS cloud backup uploading at `4 MB/s` will saturate the entire household upload pipe and push gaming/remote desktop latency over `100 ms`.
+4. **Cross-Province / Evening Peak Jitter**:
+   - If Segment 1 (`< 1 ms`) and Segment 2 (`1–3 ms`) are spotless, but Segment 3 (`223.5.5.5` or game/CDN server) spikes only between `20:00–23:00`, the bottleneck is ISP regional congestion or cross-carrier routing — hardware swaps inside the home will not fix it.
+
+---
+
+## 3. Proxy / VPN LAN Bypass Cheat Sheet
+
+Keep local traffic (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`, `*.local`) and domestic storage/remote apps out of the proxy tunnel:
+
+- **Clash Verge / Mihomo**:
+  - Enable `SKIP` / system bypass for `192.168.0.0/16`, `10.0.0.0/8`, `localhost`, `*.local`.
+  - Add top-priority `DIRECT` rules for NAS control domains, Baidu Netdisk (`DOMAIN-SUFFIX,baidupcs.com,DIRECT`, `PROCESS-NAME,BaiduNetdisk,DIRECT`), and remote tools (`PROCESS-NAME,UURemote,DIRECT`).
+- **Surge / Shadowrocket**:
+  - Verify `skip-proxy` includes `192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, localhost, *.local`.
+- **v2rayN (Windows)**:
+  - Ensure routing mode is **绕过大陆 (Bypass Mainland & LAN)** rather than Global mode.
+
+---
+
+## 4. NAS / Cloud Drive Sync over Wireless Bridge
+
+- **Symptom**: Downloading from Baidu Netdisk / cloud drive directly onto an SMB-mounted NAS over a wireless Mesh/repeater slows to `< 18 MB/s` and stalls the entire room's Wi-Fi.
+- **Root Cause**: Multi-thread random disk writes (`p2p` / segmented `.downloading` temp files) amplified across a half-duplex wireless backhaul + SMB metadata overhead.
+- **Fix**: Download to the computer's **local SSD staging folder** first (often `35–40+ MB/s`), then run a sequential **`rsync -avh --ignore-existing`** (or robocopy) to the NAS over SMB. This cuts airtime contention and prevents duplicate downloads.

@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-CN" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>NetDoctor · 家庭网络体检与 AI 排障专家</title>
+  <meta name="description" content="5 步科学定界家庭千兆宽带慢、Wi-Fi 抖动、Mesh 粘连与 NAS 卡顿。30 秒本地一键诊断（隐私脱敏），告别盲目换路由器和重启光猫。">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="canonical" href="https://net.dayai.vip/">
+  <link rel="alternate" hreflang="zh-CN" href="https://net.dayai.vip/">
+  <link rel="alternate" hreflang="en" href="https://net.dayai.vip/en/">
+  <link rel="alternate" hreflang="x-default" href="https://net.dayai.vip/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://net.dayai.vip/">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="NetDoctor · 先查证据再花钱的家庭网络排障工具">
+  <meta property="og:description" content="Mac / Windows 30 秒分段体检，直接识别百兆假网线、Mesh 粘连、Bufferbloat 与代理误劫持。">
+  <meta property="og:image" content="https://net.dayai.vip/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="/styles.css">
+  <script>
+    (function (h) {
+      h.classList.replace("no-js", "js");
+      setTimeout(function () {
+        if (!h.classList.contains("ready")) h.classList.replace("js", "no-js");
+      }, 3000);
+    })(document.documentElement);
+  </script>
+  <script src="/main.js" defer></script>
+</head>
+<body>
+  <nav class="localnav" aria-label="主导航">
+    <div class="ln-inner">
+      <a class="ln-brand" href="#top">
+        <img src="/icon.svg" alt="" width="24" height="24">
+        <span>NetDoctor</span>
+      </a>
+      <div class="ln-links">
+        <a href="#pillars">核心亮点</a>
+        <a href="#method">5 步定界</a>
+        <a href="#cases">实测效果</a>
+        <a href="#start">30 秒上手</a>
+        <a href="#faq">常见问题</a>
+      </div>
+      <a class="ln-lang" href="/en/" hreflang="en" lang="en" title="English">EN</a>
+      <a class="ln-cta" href="#start">立即体检</a>
+    </div>
+  </nav>
+
+  <main>
+    <section class="hero" id="top">
+      <div class="wrap center">
+        <div class="hero-badge">
+          <span class="dot"></span>
+          <span>v2.0 开源发布 · 支持 Mac / Windows / 主流 AI 与 Agent</span>
+        </div>
+        <h1 class="hero-title">
+          千兆宽带跑不满？<br>
+          <span class="grad">30 秒抓出真凶再花钱。</span>
+        </h1>
+        <p class="hero-sub">
+          别再盲目重启光猫或花上千元换三频 Mesh。一套从物理层、分段 Ping 到负载抖动的循证体检工具，帮你把家庭网络从「玄学调参」变成一份红绿灯清单。
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#start">30 秒免费体检</a>
+          <a class="btn btn-ghost" href="https://github.com/bxfzzti/home-network-troubleshooter-skill" target="_blank" rel="noopener">查看 GitHub 源码</a>
+        </div>
+        <p class="hero-fine">纯本地只读检查 · 自动隐藏公网 IP 后缀 · 无任何广告与后台驻留</p>
+
+        <div class="term-shell reveal" aria-label="诊断输出演示">
+          <div class="term-bar">
+            <span class="lights"><i></i><i></i><i></i></span>
+            <span class="term-title">家庭网络体检终端 · zsh / PowerShell</span>
+            <div class="term-controls">
+              <button class="chip-btn active" id="btn-sim-before" type="button">排障前（抓真凶）</button>
+              <button class="chip-btn" id="btn-sim-after" type="button">优化后（实测验收）</button>
+              <button class="chip-btn" id="btn-sim-replay" type="button">重播</button>
+            </div>
+          </div>
+          <div class="term-body">
+            <p class="term-cmd" id="term-cmd">~ % ./diagnose_mac.sh --quick</p>
+            <div id="term-lines"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec sec-black" id="pillars">
+      <div class="wrap">
+        <h2 class="sec-head reveal">为什么先用它，再调路由器。</h2>
+        <div class="pillars">
+          <a class="pillar pl-funnel reveal" href="#method">
+            <p class="pl-kicker">工程化排障漏斗</p>
+            <p class="pl-num">5<small>步</small></p>
+            <p class="pl-title">不瞎猜，精准定界</p>
+            <p class="pl-text">严格按「主路由全局 → 物理层握手 → 三段 Ping 定界 → 代理自检 → 单变量复测」推进，每一项结论都有实测数据。</p>
+            <span class="pl-more">看分段原理 →</span>
+          </a>
+          <a class="pillar pl-speed reveal" href="#start">
+            <p class="pl-kicker">Mac / Windows 零依赖</p>
+            <p class="pl-num">30<small>秒</small></p>
+            <p class="pl-title">不装软件也能用</p>
+            <p class="pl-text">复制一行终端命令跑完体检，直接把脱敏结果和配套提示词贴给豆包 / DeepSeek / ChatGPT，或装入 Coding Agent。</p>
+            <span class="pl-more">去复制命令 →</span>
+          </a>
+          <a class="pillar pl-cost reveal" href="#cases">
+            <p class="pl-kicker">先排零成本软件陷阱</p>
+            <p class="pl-num">¥0<small>起</small></p>
+            <p class="pl-title">少走千元智商税</p>
+            <p class="pl-text">优先抓出 100M 假网线、2.4G/跨房粘连、160MHz 退避与代理误劫持，大部分问题花 ¥0–¥15 就能解决。</p>
+            <span class="pl-more">看真实案例 →</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec sec-white" id="method">
+      <div class="wrap">
+        <div class="narrow center" style="margin-inline:auto;">
+          <p class="eyebrow blue reveal">分段隔离思维</p>
+          <h2 class="title reveal">只跑一个测速网站，永远不知道卡在哪。</h2>
+          <p class="lead reveal">卡顿可能发生在本机网线、无线 Mesh 回程、软件代理，或者运营商晚高峰。NetDoctor 把一条网络拆成三段同时对比。</p>
+        </div>
+
+        <div class="nv">
+          <div class="nv-card nv-other reveal">
+            <p class="nv-head">以前大家卡顿时的常见操作</p>
+            <ol class="nv-list">
+              <li>测速只有 94M → 以为路由器坏了，下单买更贵的</li>
+              <li>书房打游戏延迟高 → 盲目把频宽拉到 160MHz，晚上更卡</li>
+              <li>苹果设备死死粘在客厅节点 → 换了几个穿墙模式也没用</li>
+              <li>NAS 内网拷贝慢如蜗牛 → 没发现是代理把内网流量送去绕路</li>
+              <li>瞎改主路由 PPPoE 拨号 → 光猫没改桥接，全家直接断网</li>
+            </ol>
+          </div>
+          <div class="nv-card nv-ours reveal">
+            <p class="nv-head">使用 NetDoctor 后的排障逻辑</p>
+            <p class="nv-big">一眼看出哪一段亮红灯。</p>
+            <p class="nv-sub">脚本先自动抓出物理层是否掉到 <code>100baseTX</code>，再用 15 连发分段 Ping 对比「身边节点 / 主路由 / 公网 DNS」三段延迟与抖动，并加入安全铁律防止误操作断网，最后给出按性价比排序的 Top 3 整改单。</p>
+          </div>
+        </div>
+
+        <div class="seg-box reveal">
+          <div class="seg-head">
+            <h3>点一下，看看三段 Ping 怎么帮你抓出真凶</h3>
+            <span style="font-size:13px; color:var(--ink-dark-muted);">点击下方任意一段切换解读</span>
+          </div>
+          <div class="seg-nodes">
+            <button class="seg-btn active" type="button" data-seg="s1">
+              <strong>分段 1：本机 → 身边子路由 / NAS</strong>
+              <span>排查网线百兆陷阱与 Wi-Fi 粘连</span>
+            </button>
+            <button class="seg-btn" type="button" data-seg="s2">
+              <strong>分段 2：本机 → 主路由网关</strong>
+              <span>单独剥离 Mesh 无线回程质量</span>
+            </button>
+            <button class="seg-btn" type="button" data-seg="s3">
+              <strong>分段 3：本机 → 公网（223.5.5.5）</strong>
+              <span>区分上行拥堵、代理劫持与运营商</span>
+            </button>
+          </div>
+          <div class="seg-detail">
+            <div>
+              <small>正常达标阈值</small>
+              <p id="seg-threshold">有线 &lt; 1 ms（抖动 &lt; 0.3 ms）；近处 5G Wi-Fi 1–3 ms</p>
+            </div>
+            <div>
+              <small>如果这一段飙高，真凶通常是</small>
+              <p id="seg-culprit">设备连到了 2.4G、苹果设备隔墙粘连在远处路由器，或用了 4 芯百兆扁平网线。</p>
+            </div>
+            <div>
+              <small>对应最低成本解法</small>
+              <p id="seg-fix">台式机/NAS 用 ¥15 六类 8 芯圆线直连身边节点；拆掉双频 Mesh 粘连改独立 SSID。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec sec-gray" id="cases">
+      <div class="wrap">
+        <div class="narrow center" style="margin-inline:auto;">
+          <p class="eyebrow green reveal">实测对比数据</p>
+          <h2 class="title reveal">真实家庭千兆环境优化前后记录</h2>
+          <p class="lead reveal">以下数据均来自真实复测与单变量对比记录，未购买任何高价三频 Mesh 路由器。</p>
+        </div>
+
+        <div class="case-grid">
+          <div class="case-card reveal">
+            <span class="case-tag">花费 ¥15 · 物理层</span>
+            <div class="case-metric">
+              <del>94 Mbps</del>
+              <strong>520+ Mbps</strong>
+            </div>
+            <h3>抓出 4 芯“伪千兆”扁平线</h3>
+            <p>路由器千兆口下测速死锁 94 Mbps，脚本一眼检出 <code>100baseTX</code> 协商状态，换成 8 芯六类圆线后立刻解锁全速。</p>
+          </div>
+          <div class="case-card reveal">
+            <span class="case-tag">花费 ¥0 · 跨房无线回程</span>
+            <div class="case-metric">
+              <del>118 ms</del>
+              <strong>3.40 ms</strong>
+            </div>
+            <h3>即使手机同步相册也不卡</h3>
+            <p>通过分段 Ping 定位跨房无线回程与设备粘连，拆掉双频 Mesh 改独立名无线中继并固定干净信道，抖动降至 0.99 ms。</p>
+          </div>
+          <div class="case-card reveal">
+            <span class="case-tag">花费 ¥0 · 代理与存储调优</span>
+            <div class="case-metric">
+              <del>18 MB/s</del>
+              <strong>38+ MB/s</strong>
+            </div>
+            <h3>解除代理误劫持与无线桥拥堵</h3>
+            <p>在代理规则中对局域网段与网盘进程放行 <code>DIRECT</code>，并用“本地 SSD 中转 + 顺序 rsync”替代直写 SMB，传输翻倍。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec sec-black" id="start">
+      <div class="wrap center">
+        <p class="eyebrow on-dark reveal">两种用法，30 秒直接跑起来</p>
+        <h2 class="title reveal">无论有没有装 AI 编程工具，都能用。</h2>
+        <p class="lead reveal">普通用户推荐前两个标签（复制命令行 + 通用提示词发给豆包 / DeepSeek / ChatGPT）；开发者可直接一键装进自己的 Agent。</p>
+
+        <div class="tabs" role="tablist" aria-label="上手方式选择">
+          <button class="tab-btn active" type="button" data-tab="tab-mac">Mac 极速体检</button>
+          <button class="tab-btn" type="button" data-tab="tab-win">Windows 极速体检</button>
+          <button class="tab-btn" type="button" data-tab="tab-agent">AI Agent Skill 安装</button>
+        </div>
+
+        <div class="tab-panel active" id="tab-mac">
+          <div class="step-block">
+            <div class="step-label">
+              <span>第 1 步：打开 Mac「终端」，粘贴执行（自动测速 + 分段 Ping，已隐藏公网后缀）</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-mac">复制命令</button>
+            </div>
+            <pre class="code-box" id="cmd-mac">curl -fsSL https://net.dayai.vip/mac.sh | bash</pre>
+            <p style="margin:8px 0 0; font-size:13px; color:var(--ink-light-muted);">提示：只想 5 秒快速检查（跳过测速），可以在命令末尾加 <code style="color:#fff;"> -s -- --quick</code>；也可追加参数 <code style="color:#fff;">主路由IP 子路由IP NAS_IP</code> 做更精细定界。</p>
+          </div>
+          <div class="step-block">
+            <div class="step-label">
+              <span>第 2 步：把输出贴进豆包 / DeepSeek / ChatGPT / Kimi，并附上这段专用提示词</span>
+              <button class="copy-btn" type="button" data-copy-target="prompt-universal">复制提示词</button>
+            </div>
+            <pre class="code-box" id="prompt-universal">请扮演遵循「证据优先、先定界再动手」原则的家庭网络工程师，按 5 步漏斗帮我分析下面附带的终端诊断报告：
+1. 先看物理层协商（是否 100baseTX/100Mbps 或 2.4G）、三段 Ping 延迟抖动在哪一段突然放大、以及负载响应(Bufferbloat)和代理设置。
+2. 安全铁律：未确认光猫桥接和宽带账号密码前，绝不建议将主路由从 DHCP 改为 PPPoE；不让我远程重置正在依赖上网的子路由。
+3. 给出按性价比排序的 Top 3 整改清单（写明预估花费 ¥0 / ¥15 / ¥150 和预期收益）以及改完后的单变量复测验收标准。
+4. 按《家庭网络体检报告》格式输出（综合评级 + 三段红黄绿状态灯 + 白话根因定位 + 整改清单）。
+
+以下是我的终端诊断输出与遇到的具体现象：
+[在此粘贴终端输出]</pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-win">
+          <div class="step-block">
+            <div class="step-label">
+              <span>第 1 步：打开 Windows PowerShell，粘贴执行（内置命令，零第三方依赖）</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-win">复制命令</button>
+            </div>
+            <pre class="code-box" id="cmd-win">irm https://net.dayai.vip/win.ps1 | iex</pre>
+          </div>
+          <div class="step-block">
+            <div class="step-label">
+              <span>第 2 步：复制上方的「通用 AI 诊断提示词」，与输出一起发给任意 AI</span>
+              <button class="copy-btn" type="button" data-copy-target="prompt-universal">复制提示词</button>
+            </div>
+            <p style="margin:0; font-size:13px; color:var(--ink-light-muted);">支持 Windows 10 / 11 自带 PowerShell，自动检测网卡协商速率（识别 100 Mbps 陷阱）、Wi-Fi 信道与信号、三段 Ping 抖动以及代理/TUN 干扰。</p>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-agent">
+          <div class="step-block">
+            <div class="step-label">
+              <span>方式 A：使用 Antigravity / Claude Code / Codex 全局安装 Skill</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-agent">复制安装命令</button>
+            </div>
+            <pre class="code-box" id="cmd-agent">git clone https://github.com/bxfzzti/home-network-troubleshooter-skill.git /tmp/netdoc &amp;&amp; mkdir -p ~/.gemini/config/skills &amp;&amp; cp -R /tmp/netdoc/skills/home-network-troubleshooter ~/.gemini/config/skills/ &amp;&amp; rm -rf /tmp/netdoc</pre>
+          </div>
+          <div class="step-block">
+            <div class="step-label">
+              <span>方式 B：项目级或直接对 Agent 说一句话触发</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-ask">复制触发话术</button>
+            </div>
+            <pre class="code-box" id="cmd-ask">请用 home-network-troubleshooter skill 帮我做一次家庭网络分段体检，找出卡顿瓶颈并输出体检报告。</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec sec-gray" id="faq">
+      <div class="wrap narrow">
+        <div class="center">
+          <p class="eyebrow purple reveal">隐私与常见疑问</p>
+          <h2 class="title reveal">跑脚本安全吗？会泄露密码吗？</h2>
+          <p class="lead reveal">开源透明，只读采集，且默认对公网地址做了脱敏。</p>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item reveal" open>
+            <summary>运行诊断脚本会不会修改我的电脑或路由器设置？</summary>
+            <p>不会。脚本全部采用系统只读查询命令（<code>ifconfig</code> / <code>route</code> / <code>ping</code> / <code>networkQuality</code> / <code>Get-NetAdapter</code>），不写入任何系统文件、不安装常驻进程、也不触碰路由器配置。</p>
+          </details>
+          <details class="faq-item reveal">
+            <summary>发给 AI 的诊断结果里会包含我的宽带账号、密码或真实公网 IP 吗？</summary>
+            <p>不会。脚本不会读取任何账号、Wi-Fi 密码或代理订阅链接；针对公网 IPv6 地址，脚本在输出前已自动将后半段主机后缀替换为 <code>xxxx:xxxx:xxxx:xxxx</code>。</p>
+          </details>
+          <details class="faq-item reveal">
+            <summary>为什么你们不直接推荐买更贵的三频 Mesh 路由器？</summary>
+            <p>很多家庭的问题其实是 4 芯网线（卡死 94M）、苹果粘连、上行被备份软件打满，或者单台三频路由配双频主路由根本无效。如果确实有承重墙跨房刚需，¥150 的 0.9mm 透明隐形光纤往往比 ¥2000 三频 Mesh 稳得多。</p>
+          </details>
+          <details class="faq-item reveal">
+            <summary>我在小红书看到的笔记怎么把网页分享给朋友？</summary>
+            <p>本项目全部文档、脚本和官网均以 MIT 协议开源在 GitHub，你可以直接收藏本页面或前往仓库查看完整版本。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <strong>NetDoctor · Home Network Troubleshooter v2.0</strong> · 开源家庭网络体检工具（MIT License）
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/bxfzzti/home-network-troubleshooter-skill" target="_blank" rel="noopener">GitHub 仓库</a>
+        <a href="https://bxfzzti.github.io" target="_blank" rel="noopener">更多效率工具</a>
+        <a href="/en/">English</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

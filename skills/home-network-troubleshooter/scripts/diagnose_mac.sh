@@ -39,7 +39,11 @@ HW_PORTS=$(networksetup -listallhardwareports 2>/dev/null || true)
 WIFI_IF=$(awk -F ': ' '/^Hardware Port: (Wi-Fi|AirPort)$/ {getline; print $2; exit}' <<< "$HW_PORTS")
 if [ -n "$ACTIVE_IF" ]; then
   echo "--- $ACTIVE_IF ---"
-  ifconfig "$ACTIVE_IF" 2>/dev/null | awk '/inet |media:|status:/'
+  ACTIVE_INFO=$(ifconfig "$ACTIVE_IF" 2>/dev/null | awk '/inet |media:|status:/')
+  printf '%s\n' "$ACTIVE_INFO"
+  if grep -q "100baseTX" <<< "$ACTIVE_INFO"; then
+    echo "⚠️ 检测到百兆协商 (100baseTX)：速度会被限制在 ~94 Mbps，请优先排查 4 芯网线、百兆端口或水晶头。"
+  fi
 fi
 if [ -n "$WIFI_IF" ]; then
   WIFI_STATUS=$(ifconfig "$WIFI_IF" 2>/dev/null | awk '/inet |media:|status:/')
@@ -74,3 +78,28 @@ run_ping "公网探测 AliDNS" "223.5.5.5"
 echo
 echo "=== 4. 系统代理和绕过配置 ==="
 scutil --proxy 2>/dev/null | grep -E "HTTPEnable|HTTPPort|HTTPSEnable|HTTPSPort|SOCKSEnable|SOCKSPort|ProxyAutoConfigEnable|ExceptionsList|^[[:space:]]+[0-9]+ :" || true
+
+echo
+echo "=== 5. 吞吐与负载响应 (Bufferbloat) ==="
+if [ "$QUICK" = 1 ]; then
+  echo "已跳过（--quick 模式）；去掉 --quick 可运行 macOS 原生 networkQuality -s 测速。"
+elif command -v networkQuality >/dev/null 2>&1; then
+  networkQuality -s 2>/dev/null || echo "networkQuality 执行失败或当前离线。"
+else
+  echo "当前系统不支持 networkQuality（需 macOS 12+）。"
+fi
+
+echo
+echo "=== 6. 公网 IPv6 可达性（后缀已脱敏） ==="
+CHECK_IF="${ACTIVE_IF:-$WIFI_IF}"
+if [ -n "$CHECK_IF" ]; then
+  IPV6_LIST=$(ifconfig "$CHECK_IF" 2>/dev/null | awk '/inet6 / && $2 !~ /^fe80:/ && $2 !~ /^fd/ && $2 !~ /^fc/ {print $2}')
+  if [ -n "$IPV6_LIST" ]; then
+    echo "$IPV6_LIST" | while read -r addr; do
+      prefix=$(echo "$addr" | cut -d':' -f1-4)
+      echo "已检测到公网 IPv6：${prefix}:xxxx:xxxx:xxxx:xxxx"
+    done
+  else
+    echo "接口 ${CHECK_IF} 未检测到公网 IPv6 地址。"
+  fi
+fi
