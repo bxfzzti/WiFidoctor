@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>NetDoctor · 家庭网络体检与 AI 排障专家</title>
+  <title>WiFidoctor · 家庭网络体检与 AI 排障专家</title>
   <meta name="description" content="5 步科学定界家庭千兆宽带慢、Wi-Fi 抖动、Mesh 粘连与 NAS 卡顿。30 秒本地一键诊断（隐私脱敏），告别盲目换路由器和重启光猫。">
   <meta name="theme-color" content="#000000">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -15,7 +15,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://net.dayai.vip/">
   <meta property="og:locale" content="zh_CN">
-  <meta property="og:title" content="NetDoctor · 先查证据再花钱的家庭网络排障工具">
+  <meta property="og:title" content="WiFidoctor · 先查证据再花钱的家庭网络排障工具">
   <meta property="og:description" content="Mac / Windows 30 秒分段体检，直接识别百兆假网线、Mesh 粘连、Bufferbloat 与代理误劫持。">
   <meta property="og:image" content="https://net.dayai.vip/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -35,7 +35,7 @@
     <div class="ln-inner">
       <a class="ln-brand" href="#top">
         <img src="/icon.svg" alt="" width="24" height="24">
-        <span>NetDoctor</span>
+        <span>WiFidoctor</span>
       </a>
       <div class="ln-links">
         <a href="#pillars">核心亮点</a>
@@ -64,8 +64,9 @@
           别再盲目重启光猫或花上千元换三频 Mesh。一套从物理层、分段 Ping 到负载抖动的循证体检工具，帮你把家庭网络从「玄学调参」变成一份红绿灯清单。
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="#start">30 秒免费体检</a>
-          <a class="btn btn-ghost" href="https://github.com/bxfzzti/home-network-troubleshooter-skill" target="_blank" rel="noopener">查看 GitHub 源码</a>
+          <a class="btn btn-primary" href="https://speedtest.dayai.vip" target="_blank" rel="noopener">3 秒手机/电脑测速</a>
+          <a class="btn btn-ghost" href="#start">30 秒脚本体检</a>
+          <a class="btn btn-ghost" href="https://github.com/bxfzzti/WiFidoctor" target="_blank" rel="noopener">查看 GitHub 源码</a>
         </div>
         <p class="hero-fine">纯本地只读检查 · 自动隐藏公网 IP 后缀 · 无任何广告与后台驻留</p>
 
@@ -121,7 +122,7 @@
         <div class="narrow center" style="margin-inline:auto;">
           <p class="eyebrow blue reveal">分段隔离思维</p>
           <h2 class="title reveal">只跑一个测速网站，永远不知道卡在哪。</h2>
-          <p class="lead reveal">卡顿可能发生在本机网线、无线 Mesh 回程、软件代理，或者运营商晚高峰。NetDoctor 把一条网络拆成三段同时对比。</p>
+          <p class="lead reveal">卡顿可能发生在本机网线、无线 Mesh 回程、软件代理，或者运营商晚高峰。WiFidoctor 把一条网络拆成三段同时对比。</p>
         </div>
 
         <div class="nv">
@@ -136,7 +137,7 @@
             </ol>
           </div>
           <div class="nv-card nv-ours reveal">
-            <p class="nv-head">使用 NetDoctor 后的排障逻辑</p>
+            <p class="nv-head">使用 WiFidoctor 后的排障逻辑</p>
             <p class="nv-big">一眼看出哪一段亮红灯。</p>
             <p class="nv-sub">脚本先自动抓出物理层是否掉到 <code>100baseTX</code>，再用 15 连发分段 Ping 对比「身边节点 / 主路由 / 公网 DNS」三段延迟与抖动，并加入安全铁律防止误操作断网，最后给出按性价比排序的 Top 3 整改单。</p>
           </div>
@@ -237,7 +238,7 @@
               <span>第 1 步：打开 Mac「终端」，粘贴执行（自动测速 + 分段 Ping，已隐藏公网后缀）</span>
               <button class="copy-btn" type="button" data-copy-target="cmd-mac">复制命令</button>
             </div>
-            <pre class="code-box" id="cmd-mac">curl -fsSL https://net.dayai.vip/mac.sh | bash</pre>
+            <pre class="code-box" id="cmd-mac">curl -fsSL https://speedtest.dayai.vip/mac.sh | bash</pre>
             <p style="margin:8px 0 0; font-size:13px; color:var(--ink-light-muted);">提示：只想 5 秒快速检查（跳过测速），可以在命令末尾加 <code style="color:#fff;"> -s -- --quick</code>；也可追加参数 <code style="color:#fff;">主路由IP 子路由IP NAS_IP</code> 做更精细定界。</p>
           </div>
           <div class="step-block">
@@ -262,7 +263,7 @@
               <span>第 1 步：打开 Windows PowerShell，粘贴执行（内置命令，零第三方依赖）</span>
               <button class="copy-btn" type="button" data-copy-target="cmd-win">复制命令</button>
             </div>
-            <pre class="code-box" id="cmd-win">irm https://net.dayai.vip/win.ps1 | iex</pre>
+            <pre class="code-box" id="cmd-win">irm https://speedtest.dayai.vip/win.ps1 | iex</pre>
           </div>
           <div class="step-block">
             <div class="step-label">
@@ -279,7 +280,7 @@
               <span>方式 A：使用 Antigravity / Claude Code / Codex 全局安装 Skill</span>
               <button class="copy-btn" type="button" data-copy-target="cmd-agent">复制安装命令</button>
             </div>
-            <pre class="code-box" id="cmd-agent">git clone https://github.com/bxfzzti/home-network-troubleshooter-skill.git /tmp/netdoc &amp;&amp; mkdir -p ~/.gemini/config/skills &amp;&amp; cp -R /tmp/netdoc/skills/home-network-troubleshooter ~/.gemini/config/skills/ &amp;&amp; rm -rf /tmp/netdoc</pre>
+            <pre class="code-box" id="cmd-agent">curl -fsSL https://speedtest.dayai.vip/install.sh | bash</pre>
           </div>
           <div class="step-block">
             <div class="step-label">
@@ -325,10 +326,10 @@
   <footer class="footer">
     <div class="wrap footer-inner">
       <div>
-        <strong>NetDoctor · Home Network Troubleshooter v2.0</strong> · 开源家庭网络体检工具（MIT License）
+        <strong>WiFidoctor · Home Network Troubleshooter v2.0</strong> · 开源家庭网络体检工具（MIT License）
       </div>
       <div class="footer-links">
-        <a href="https://github.com/bxfzzti/home-network-troubleshooter-skill" target="_blank" rel="noopener">GitHub 仓库</a>
+        <a href="https://github.com/bxfzzti/WiFidoctor" target="_blank" rel="noopener">GitHub 仓库</a>
         <a href="https://bxfzzti.github.io" target="_blank" rel="noopener">更多效率工具</a>
         <a href="/en/">English</a>
       </div>

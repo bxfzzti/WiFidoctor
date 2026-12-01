@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>NetDoctor · Evidence-First Home Network Troubleshooter</title>
+  <title>WiFidoctor · Evidence-First Home Network Troubleshooter</title>
   <meta name="description" content="Diagnose gigabit broadband bottlenecks, Wi-Fi jitter, Mesh sticky clients, Bufferbloat, and slow NAS transfers in 30 seconds on macOS and Windows.">
   <meta name="theme-color" content="#000000">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -14,7 +14,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://net.dayai.vip/en/">
   <meta property="og:locale" content="en_US">
-  <meta property="og:title" content="NetDoctor · Evidence-First Home Network Troubleshooter">
+  <meta property="og:title" content="WiFidoctor · Evidence-First Home Network Troubleshooter">
   <meta property="og:description" content="5-step funnel for macOS & Windows. Pinpoint 100M cables, wireless Mesh backhaul congestion, and proxy detours before spending a cent.">
   <meta property="og:image" content="https://net.dayai.vip/og.png">
   <link rel="stylesheet" href="/styles.css">
@@ -33,10 +33,10 @@
     <div class="ln-inner">
       <a class="ln-brand" href="#top">
         <img src="/icon.svg" alt="" width="24" height="24">
-        <span>NetDoctor</span>
+        <span>WiFidoctor</span>
       </a>
       <div class="ln-links">
-        <a href="#pillars">Why NetDoctor</a>
+        <a href="#pillars">Why WiFidoctor</a>
         <a href="#method">5-Step Funnel</a>
         <a href="#cases">Benchmarks</a>
         <a href="#start">Quick Start</a>
@@ -62,8 +62,9 @@
           Stop blindly rebooting your modem or buying expensive tri-band routers. Run a 30-second privacy-safe diagnostic and let real segmented data expose the bottleneck first.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="#start">Run 30s Checkup</a>
-          <a class="btn btn-ghost" href="https://github.com/bxfzzti/home-network-troubleshooter-skill" target="_blank" rel="noopener">View on GitHub</a>
+          <a class="btn btn-primary" href="https://speedtest.dayai.vip" target="_blank" rel="noopener">3s Speedtest Workbench</a>
+          <a class="btn btn-ghost" href="#start">Run 30s Checkup</a>
+          <a class="btn btn-ghost" href="https://github.com/bxfzzti/WiFidoctor" target="_blank" rel="noopener">View on GitHub</a>
         </div>
         <p class="hero-fine">Read-only local checks · Masks global IPv6 suffixes · Zero background daemons</p>
 
@@ -119,7 +120,7 @@
         <div class="narrow center" style="margin-inline:auto;">
           <p class="eyebrow blue reveal">Segmented Isolation</p>
           <h2 class="title reveal">A speed test alone hides where packets actually stall.</h2>
-          <p class="lead reveal">Click each segment below to see how NetDoctor separates cable faults, Mesh backhaul congestion, and ISP/proxy lag.</p>
+          <p class="lead reveal">Click each segment below to see how WiFidoctor separates cable faults, Mesh backhaul congestion, and ISP/proxy lag.</p>
         </div>
 
         <div class="seg-box reveal">
@@ -203,7 +204,7 @@
               <span>Run read-only diagnostic in Terminal</span>
               <button class="copy-btn" type="button" data-copy-target="cmd-mac">Copy</button>
             </div>
-            <pre class="code-box" id="cmd-mac">curl -fsSL https://net.dayai.vip/mac.sh | bash</pre>
+            <pre class="code-box" id="cmd-mac">curl -fsSL https://speedtest.dayai.vip/mac.sh | bash</pre>
           </div>
         </div>
         <div class="tab-panel" id="tab-win">
@@ -212,7 +213,7 @@
               <span>Run read-only diagnostic in PowerShell</span>
               <button class="copy-btn" type="button" data-copy-target="cmd-win">Copy</button>
             </div>
-            <pre class="code-box" id="cmd-win">irm https://net.dayai.vip/win.ps1 | iex</pre>
+            <pre class="code-box" id="cmd-win">irm https://speedtest.dayai.vip/win.ps1 | iex</pre>
           </div>
         </div>
         <div class="tab-panel" id="tab-agent">
@@ -221,7 +222,7 @@
               <span>Install as an Antigravity / Agent Skill</span>
               <button class="copy-btn" type="button" data-copy-target="cmd-agent">Copy</button>
             </div>
-            <pre class="code-box" id="cmd-agent">git clone https://github.com/bxfzzti/home-network-troubleshooter-skill.git /tmp/netdoc &amp;&amp; mkdir -p ~/.gemini/config/skills &amp;&amp; cp -R /tmp/netdoc/skills/home-network-troubleshooter ~/.gemini/config/skills/ &amp;&amp; rm -rf /tmp/netdoc</pre>
+            <pre class="code-box" id="cmd-agent">curl -fsSL https://speedtest.dayai.vip/install.sh | bash</pre>
           </div>
         </div>
       </div>
@@ -249,9 +250,9 @@
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <div><strong>NetDoctor · Home Network Troubleshooter v2.0</strong> (MIT License)</div>
+      <div><strong>WiFidoctor · Home Network Troubleshooter v2.0</strong> (MIT License)</div>
       <div class="footer-links">
-        <a href="https://github.com/bxfzzti/home-network-troubleshooter-skill" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/bxfzzti/WiFidoctor" target="_blank" rel="noopener">GitHub</a>
         <a href="https://bxfzzti.github.io" target="_blank" rel="noopener">More Tools</a>
         <a href="/">中文</a>
       </div>

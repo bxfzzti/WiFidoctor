@@ -1,6 +1,6 @@
 # 通用 AI 家庭网络诊断提示词（免装插件版）
 
-如果你平时使用的是 **豆包 / DeepSeek / Kimi / ChatGPT / 通义千问** 等网页或手机 AI，没有安装 Coding Agent，只需 **2 步** 就能享受和 Skill v2.0 一样的精准排障体验：
+如果你平时使用的是 **豆包 / DeepSeek / Kimi / ChatGPT / 通义千问** 等网页或手机 AI，没有安装 Coding Agent，可以先在 **[https://speedtest.dayai.vip](https://speedtest.dayai.vip)** 3 秒测速并一键复制报告；若需深度排查网线与路由器内网，只需 **2 步** 就能享受完整的 **WiFidoctor** 排障体验：
 
 ---
 
@@ -9,7 +9,7 @@
 ### macOS（在「终端」里执行）
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/bxfzzti/home-network-troubleshooter-skill/main/skills/home-network-troubleshooter/scripts/diagnose_mac.sh | bash
+curl -fsSL https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/skills/home-network-troubleshooter/scripts/diagnose_mac.sh | bash
 ```
 
 > 想在 5 秒内快速检查（跳过测速）：在末尾加上 `bash -s -- --quick`
@@ -17,7 +17,7 @@ curl -fsSL https://raw.githubusercontent.com/bxfzzti/home-network-troubleshooter
 ### Windows（在 PowerShell 里执行）
 
 ```powershell
-irm https://raw.githubusercontent.com/bxfzzti/home-network-troubleshooter-skill/main/skills/home-network-troubleshooter/scripts/diagnose_win.ps1 | iex
+irm https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/skills/home-network-troubleshooter/scripts/diagnose_win.ps1 | iex
 ```
 
 ---

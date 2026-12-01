@@ -75,18 +75,24 @@ Write-Host "==========================================" -ForegroundColor Cyan
 
 $worstStatus = "OK"
 
+$pingCount = if ($Quick) { 4 } else { 15 }
+
+$script:gwPingStatus = "UNKNOWN"
+$script:pubPingStatus = "OK"
+
 function Invoke-SegmentedPing {
     param(
         [string]$Label,
         [string]$Target,
         [double]$WarnAvg,
-        [double]$WarnStd
+        [double]$WarnStd,
+        [string]$Role = "other"
     )
     Write-Host "--- $Label ($Target) ---"
     $pinger = New-Object System.Net.NetworkInformation.Ping
     $rtts = @()
     $lost = 0
-    for ($i = 0; $i -lt 15; $i++) {
+    for ($i = 0; $i -lt $pingCount; $i++) {
         try {
             $reply = $pinger.Send($Target, 1500)
             if ($reply.Status -eq "Success") {
@@ -99,10 +105,12 @@ function Invoke-SegmentedPing {
         }
         Start-Sleep -Milliseconds 150
     }
-    $lossPct = [math]::Round(($lost / 15.0) * 100, 1)
+    $lossPct = [math]::Round(($lost / [double]$pingCount) * 100, 1)
     if ($rtts.Count -eq 0) {
         Write-Host "  [FAIL] Ping unreachable ($Target), 100% packet loss." -ForegroundColor Red
         $script:worstStatus = "FAIL"
+        if ($Role -eq "gw") { $script:gwPingStatus = "RED" }
+        if ($Role -eq "pub") { $script:pubPingStatus = "RED" }
         return
     }
     $avg = [math]::Round(($rtts | Measure-Object -Average).Average, 2)
@@ -111,24 +119,29 @@ function Invoke-SegmentedPing {
     $variance = ($rtts | ForEach-Object { [math]::Pow($_ - $avg, 2) } | Measure-Object -Average).Average
     $std = [math]::Round([math]::Sqrt($variance), 2)
 
-    Write-Host "  Packets: 15, Lost: $lost ($lossPct%)"
+    Write-Host "  Packets: $pingCount, Lost: $lost ($lossPct%)"
     Write-Host "  RTT min/avg/max/jitter = $min / $avg / $max / $std ms"
 
+    $segState = "OK"
     if ($lossPct -ge 5 -or $avg -ge ($WarnAvg * 3) -or $std -ge ($WarnStd * 3)) {
         Write-Host "  [RED] Severe latency, jitter, or packet loss detected!" -ForegroundColor Red
         $script:worstStatus = "RED"
+        $segState = "RED"
     } elseif ($lossPct -gt 0 -or $avg -gt $WarnAvg -or $std -gt $WarnStd) {
         Write-Host "  [WARN] Elevated latency/jitter (above ${WarnAvg}ms avg or ${WarnStd}ms jitter)." -ForegroundColor Yellow
         if ($script:worstStatus -eq "OK") { $script:worstStatus = "WARN" }
+        $segState = "WARN"
     } else {
         Write-Host "  [OK] Healthy segment." -ForegroundColor Green
     }
+    if ($Role -eq "gw") { $script:gwPingStatus = $segState }
+    if ($Role -eq "pub") { $script:pubPingStatus = $segState }
 }
 
-if (-not [string]::IsNullOrWhiteSpace($ChildIP)) { Invoke-SegmentedPing "Segment 1A: Child Router" $ChildIP 3 1.5 }
-if (-not [string]::IsNullOrWhiteSpace($NasIP))   { Invoke-SegmentedPing "Segment 1B: Local NAS" $NasIP 3 1.5 }
-if (-not [string]::IsNullOrWhiteSpace($MainGW))  { Invoke-SegmentedPing "Segment 2: Main Router / Gateway" $MainGW 5 2.5 }
-Invoke-SegmentedPing "Segment 3: Public DNS (AliDNS)" "223.5.5.5" 35 10
+if (-not [string]::IsNullOrWhiteSpace($ChildIP)) { Invoke-SegmentedPing "Segment 1A: Child Router" $ChildIP 3 1.5 "other" }
+if (-not [string]::IsNullOrWhiteSpace($NasIP))   { Invoke-SegmentedPing "Segment 1B: Local NAS" $NasIP 3 1.5 "other" }
+if (-not [string]::IsNullOrWhiteSpace($MainGW))  { Invoke-SegmentedPing "Segment 2: Main Router / Gateway" $MainGW 5 2.5 "gw" }
+Invoke-SegmentedPing "Segment 3: Public DNS (AliDNS)" "223.5.5.5" 35 10 "pub"
 
 Write-Host ""
 Write-Host "==========================================" -ForegroundColor Cyan
@@ -164,11 +177,56 @@ if ($vpnAdapters) {
     Write-Host "Active VPN/TUN   : None detected"
 }
 
+$hasProxyOrVpn = ($proxyReg.ProxyEnable -eq 1) -or ($null -ne $vpnAdapters -and $vpnAdapters.Count -gt 0)
+
 Write-Host ""
 Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host " Summary Ready for AI Diagnosis" -ForegroundColor Cyan
+Write-Host " 5. 自动体检结论与下一步建议" -ForegroundColor Cyan
 Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host "Active Interface : $activeIfAlias | Gateway: $MainGW"
-Write-Host "Physical Link    : $(if ($linkWarn) { 'WARN (100 Mbps detected)' } else { 'OK / Check Wi-Fi rate' })"
-Write-Host "Segmented Ping   : $worstStatus"
+$phyLight = if ($linkWarn) { "[RED] 检测到 100 Mbps 百兆协商，网速将被锁死在 ~94 Mbps" } else { "[GREEN] 物理链路正常 ($activeIfAlias)" }
+$gwLight = switch ($script:gwPingStatus) {
+    "RED" { "[RED] 到网关延迟/抖动严重，瓶颈在家里 Wi-Fi 或 Mesh 回程" }
+    "WARN" { "[WARN] 到网关有轻度波动，留意 Wi-Fi 频段或跨房衰减" }
+    "UNKNOWN" { "[WARN] 未识别直连网关（可能被 VPN/TUN 接管）" }
+    default { "[GREEN] 到主路由网关稳定 ($MainGW)" }
+}
+$pubLight = if ($script:pubPingStatus -eq "RED") {
+    "[RED] 公网出口丢包或高延迟，查宽带/光猫/代理节点"
+} elseif ($hasProxyOrVpn) {
+    "[WARN] 公网可通，但系统代理或 VPN 隧道已开启，注意分流绕路"
+} else {
+    "[GREEN] 公网出口连通稳定"
+}
+
+Write-Host "物理层（网线/网卡）：$phyLight"
+Write-Host "局域网网关（路由/Mesh）：$gwLight"
+Write-Host "公网出口与代理：$pubLight"
+Write-Host ""
+Write-Host "【白话诊断】" -ForegroundColor Yellow
+if ($linkWarn) {
+    Write-Host "  真凶大概率在 4 芯网线或光猫/路由器百兆口（协商 100 Mbps）。"
+} elseif ($script:gwPingStatus -eq "RED") {
+    Write-Host "  真凶在家里 Wi-Fi 或 Mesh 无线回程（本机到路由器这段已经高抖动/丢包）。"
+} elseif ($script:pubPingStatus -eq "RED") {
+    Write-Host "  局域网内段正常，瓶颈在公网出口、代理节点或后台上传占满上行。"
+} elseif ($hasProxyOrVpn) {
+    Write-Host "  基础连通健康；若特定软件或 NAS 卡顿，重点排查代理是否开启全局或未绕过 192.168.0.0/16。"
+} else {
+    Write-Host "  电脑端基础链路健康；若手机或卧室卡顿，请用卡顿设备测速对比。"
+}
+
+Write-Host ""
+Write-Host "【建议下一步】" -ForegroundColor Green
+if ($linkWarn) {
+    Write-Host "  1. 先做这一项：检查网线是否为 8 芯六类线并插在光猫/路由器千兆口，换线后重跑本脚本验收。"
+} elseif ($script:gwPingStatus -eq "RED" -or $script:gwPingStatus -eq "WARN") {
+    Write-Host "  1. 先做这一项：检查 Wi-Fi 是否连在 2.4GHz、靠近主路由或插网线复测一次对比。"
+} elseif ($hasProxyOrVpn) {
+    Write-Host "  1. 先做这一项：确认代理为绕过大陆与局域网模式（非全局），或关闭代理后复测。"
+} else {
+    Write-Host "  1. 先做这一项：打开 https://speedtest.dayai.vip 用卡顿设备测一次真实上下行与抖动。"
+}
+Write-Host "  2. 用 AI 深度排障：把完整输出复制发给 AI；或运行下方命令安装 WiFidoctor Skill（home-network-troubleshooter），由 AI 带你逐段定位："
+Write-Host "     irm https://speedtest.dayai.vip/install.ps1 | iex"
+Write-Host "     (GitHub: https://github.com/bxfzzti/WiFidoctor)"
 Write-Host "Privacy Notice   : Global IPv6 suffixes masked; no credentials collected."

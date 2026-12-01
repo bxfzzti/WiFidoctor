@@ -1,4 +1,4 @@
-# NetDoctor · 独立官网部署与自定义指南
+# WiFidoctor · 独立官网部署与自定义指南
 
 `website/` 是一个**零框架、零构建依赖**的纯静态网站，设计语言参照 `mirra.qust.me`，已适配发布到 **`https://net.dayai.vip`**（基于 **Cloudflare Pages** 免费无限流量 + 自动 HTTPS + 国内友好脚本 CDN）。
 
@@ -14,7 +14,7 @@ python3 -m http.server 8080 --directory website
 
 ## 2. 上线到 Cloudflare Pages（免费无限流量 + 自动 HTTPS）
 
-1. 将本地仓库修改提交并 `git push` 到 GitHub `bxfzzti/home-network-troubleshooter-skill`。
+1. 将本地仓库修改提交并 `git push` 到 GitHub `bxfzzti/WiFidoctor`。
 2. 登录 Cloudflare 控制台 → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**，选择本仓库。
 3. 填写构建配置：
    - **Framework preset**: `None`
@@ -26,10 +26,10 @@ python3 -m http.server 8080 --directory website
 
 部署后即可直接通过自定义域名分发跨平台诊断脚本（避免访问 `raw.githubusercontent.com` 超时）：
 
-- **macOS**：`curl -fsSL https://net.dayai.vip/mac.sh | bash`
-- **Windows**：`irm https://net.dayai.vip/win.ps1 | iex`
+- **macOS**：`curl -fsSL https://speedtest.dayai.vip/mac.sh | bash`
+- **Windows**：`irm https://speedtest.dayai.vip/win.ps1 | iex`
 
 ## 4. 个性化修改
 
-- 如需更改产品名称或品牌标识，搜索替换 `index.html`、`en/index.html` 中的 `NetDoctor` 即可。
+- 如需更改产品名称或品牌标识，搜索替换 `index.html`、`en/index.html` 中的 `WiFidoctor` 即可。
 - 如需补充你自己的社交媒体链接（小红书号/主页），直接编辑页面底部 `<footer>` 中的 `.footer-links`。

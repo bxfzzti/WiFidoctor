@@ -1,4 +1,4 @@
 interface:
-  display_name: "家庭网络优化提速"
-  short_description: "用 AI 查网速慢、Wi-Fi 掉线和延迟高的原因，免登录开始，按实测调整"
-  default_prompt: "用 $home-network-troubleshooter 帮我优化一下网速。"
+  display_name: "WiFidoctor · 家庭网络测速与优化"
+  short_description: "先测速摸底再定位，支持手机端零安装自检、按需内网扫码测速与 Wi-Fi/宽带优化"
+  default_prompt: "用 $home-network-troubleshooter 帮我测下网速并排查卡顿原因。"
