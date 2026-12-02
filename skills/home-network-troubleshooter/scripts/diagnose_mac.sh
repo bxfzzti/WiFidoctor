@@ -318,7 +318,7 @@ DNS_FLAG="OK"
 DNS_SUMMARY="未获取"
 SYS_DNS_MS=""
 ALI_DNS_MS=""
-SCUTIL_DNS_SUM=$(scutil --dns 2>/dev/null | awk '/^resolver #1/,/^$/' | grep -E "resolver #1|nameserver\[|flags|reach" | head -n 10 || true)
+SCUTIL_DNS_SUM=$(scutil --dns 2>/dev/null | awk '/^resolver #1/{f=1} f{print; if(/^[[:space:]]*$/) exit}' | grep -E "resolver #1|nameserver\[|flags|reach" || true)
 if [ -n "$SCUTIL_DNS_SUM" ]; then
   while IFS= read -r line; do
     if [[ "$line" =~ nameserver\[[0-9]+\][[:space:]]*:[[:space:]]*([0-9a-fA-F:]+) ]] && [[ "${BASH_REMATCH[1]}" == *:* ]]; then
@@ -440,6 +440,10 @@ if [ -n "$STAT_IF" ]; then
     if awk "BEGIN{exit !($BG_TX_MBPS >= 1.5)}"; then
       BG_TX_HIGH=1
       echo "⚠️ 本机当前正在持续后台上传（${BG_TX_MBPS} Mbps），可能为 iCloud / 网盘 / 同步 / 系统更新偷跑，极易引发家用上行 Bufferbloat 飙升。"
+      if command -v nettop >/dev/null 2>&1; then
+        echo "  近期累计上传 Top 3 进程 (nettop 只读快照)："
+        nettop -P -L 1 -n -J bytes_out 2>/dev/null | awk -F',' 'NR>1 && $2+0 > 0 {printf "%.1f MB  %s\n", $2/1048576, $1}' | sort -rn | head -n 3 | sed 's/^/    /' || true
+      fi
     fi
     if [ "$DIERRS" -gt 0 ] || [ "$DOERRS" -gt 0 ] || { [ "$STAT_IF" != "$WIFI_IF" ] && [ "$((IERRS_TOTAL + OERRS_TOTAL))" -ge 50 ]; }; then
       NIC_ERR_WARN=1
