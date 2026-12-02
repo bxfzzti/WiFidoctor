@@ -19,7 +19,7 @@ description: >-
    - **不要**在第一轮同时要求切 5G、进手机系统查开关、或扫局域网二维码。
    - 若当前运行在同局域网桌面环境中，可在后台静默跑一次 `bash scripts/diagnose_mac.sh --quick`（从 Skill 目录运行）作宿主对照，仅在能明显补充线索时用一句话带过，不把桌面日志硬塞成主要回复。
 2. **用户已发测速数字、截图或「体检报告」**：
-   - **分支 A（测速来自当前电脑，如标注 `设备与位置：电脑浏览器`，且 Agent 具备本地终端权限）**：先自动执行一次**纯只读、不改配置、不断网**的本机快检（macOS 执行 `bash scripts/diagnose_mac.sh --quick`，Windows 执行 `scripts/diagnose_win.ps1 -Quick`，从 Skill 目录运行），一次性补全本机网卡协商（`100baseTX` vs `1000baseT`）、Wi-Fi 频段/频宽/RSSI/TxRate、系统代理与 TUN 状态以及网关分段 Ping；再结合网页测速数字与用户标注的**宽带套餐基准 / 当前痛点**直接输出带完整链路证据的根因结论，并给出最值得做的唯一下一步手动/配置动作（若需做额外物理排查或改路由设置）。
+   - **分支 A（测速来自当前电脑，如标注 `设备与位置：电脑浏览器`，且 Agent 具备本地终端权限）**：先自动执行一次**纯只读、不改配置、不断网**的本机快检（macOS 执行 `bash scripts/diagnose_mac.sh --quick`，Windows 执行 `scripts/diagnose_win.ps1 -Quick`，从 Skill 目录运行），一次性补全本机网卡协商（`100baseTX` vs `1000baseT`）、Wi-Fi 频段/频宽/RSSI/TxRate/企业认证识别、系统代理与 TUN、网关分段 Ping、**DNS 解析耗时对比（系统默认 vs `223.5.5.5`）、IPv6 真通探测（防 IPv6 黑洞）、1 秒本机后台流量、MTU 黑洞、前 4 跳 Traceroute（双层 NAT/桥接辅助判断）及 macOS `awdl0` 延迟尖刺**；若识别为企业/高密 Wi-Fi（如 `WPA2/WPA3 Enterprise` 或 `5GHz 20MHz`）则免给家用光猫/路由修改建议。再结合网页测速数字与用户标注的**宽带套餐基准 / 当前痛点**直接输出带完整链路证据的根因结论，并给出最值得做的唯一下一步手动/配置动作。
    - **分支 B（测速来自手机/另一台设备、无本地终端权限，或涉及物理操作/路由器后台调整）**：对照 [手机端排查与测速结果速查指南](./references/mobile-and-speedtest-guide.md) 结合宽带套餐基准立刻给出白话解读（如 `90–98 Mbps` 百兆线/口、`40–70 Mbps` 粘在 2.4GHz、负载延迟飙升 Bufferbloat、代理出口劫持、千兆 Wi-Fi 隔墙物理上限），然后退回**每次只给出最值得做的 1 个最低成本手动验证动作**（例如：关代理原地复测、在卧室开关一次 Wi-Fi 测漫游粘滞、切 5G 试刷 10 秒排除单 App、或暂停网盘/iCloud 上传后复测）。
 3. **用户明确要求直接检测/优化面前的这台电脑**：
    - 在 macOS 执行 `bash scripts/diagnose_mac.sh --quick`（需要实际吞吐读数时加 `--speed`，Windows 运行 `scripts/diagnose_win.ps1 -Quick`）。立刻简短回报测了哪台设备、发现了什么，以及唯一下一步只改哪一项（需要测手机或结合国内测速解读时再附 `https://speedtest.dayai.vip`）。
@@ -37,7 +37,9 @@ description: >-
 | 有线协商低于预期（`100baseTX`），公网/内网均卡在 `94–98 Mbps` | 网线（是否 4 芯/扁平线）、光猫百兆口（非 LAN1/千兆口）、转接器。 |
 | 内网手机 `> 400 Mbps` 但公网测速 `< 100 Mbps` | 宽带出口、光猫桥接/拨号、路由器 WAN 协商或代理分流。 |
 | 内网和公网一起慢，靠近主路由或原地开关 Wi-Fi 后翻倍 | 无线频段（`2.4G` vs `5G`）、`80MHz` vs `160MHz` 干扰、Sticky Client 或无线 Mesh 回程。 |
-| 局域网与空闲 Ping 正常，但负载延迟飙升或恰在同步时变慢 | 家用上行（通常 `30–50 Mbps`）被 iCloud/网盘/NAS 备份占满或路由器 Bufferbloat。 |
+| 局域网与空闲 Ping 正常，但负载延迟飙升或恰在同步时变慢 | 检查本机后台流量快照（`> 1.5 Mbps`）是否网盘/iCloud 偷跑，或路由器 Bufferbloat。 |
+| 测速带宽正常但打开网页/App 转圈或大接口卡死 | 检查 DNS 解析耗时差（`> 100 ms`）、IPv6 黑洞（有地址但 `2400:3200::1` 不通）或 MTU 黑洞（`DF 1464B` 不通）。 |
+| Wi-Fi 信号良好却出现周期性高延迟尖刺（macOS） | 检查 `awdl0`（隔空投送/随航/通用控制）抢频扫频，或前 4 跳 Traceroute 排查双层 NAT。 |
 | 公网和局域网基线稳定，只有 NAS 或远程桌面卡 | 核对直连 vs 中继、代理 LAN 绕过，参考 [Mesh、NAS 与代理排查参考](./references/mesh-and-nas-pitfalls.md)。 |
 
 ## 阶段三：何时进入路由器后台
