@@ -27,7 +27,16 @@ Multi-vendor reference for diagnosing Chinese home broadband and multi-router se
    - Standard Chinese residential gigabit plans (`1000 Mbps` download) typically have **`30–50 Mbps` (`~4–6 MB/s`) upload**.
    - Any background iCloud / Baidu Netdisk / NAS cloud backup uploading at `4 MB/s` will saturate the entire household upload pipe and push gaming/remote desktop latency over `100 ms`.
 4. **Cross-Province / Evening Peak Jitter**:
-   - If Segment 1 (`< 1 ms`) and Segment 2 (`1–3 ms`) are spotless, but Segment 3 (`223.5.5.5` or game/CDN server) spikes only between `20:00–23:00`, the bottleneck is ISP regional congestion or cross-carrier routing — hardware swaps inside the home will not fix it.
+   - If Segment 1 (`< 1 ms`) and Segment 2 (`1–3 ms`) are spotless, but Segment 3 (`223.5.5.5` vs `119.29.29.29` / `1.1.1.1`) spikes only between `20:00–23:00`, the bottleneck is ISP regional congestion, cross-carrier routing, or international egress — hardware swaps inside the home will not fix it.
+5. **Optical Power Attenuation (光衰过大 < `-27 dBm`) & Weak-Box Overheating**:
+   - Check the optical modem admin page (`光功率信息 / PON Status`): normal RX optical power is roughly `-8 dBm` to `-24 dBm`. Readings below `-27 dBm` (e.g., `-29 dBm`) or a sealed metal weak-current box overheating cause intermittent packet drops and speed collapses — fix fiber bend/connector dust or open the box door rather than buying a new router.
+6. **ISP PCDN Anti-Abuse Upload Cap (`5 Mbps` / `10 Mbps` flat ceiling)**:
+   - Domestic ISPs increasingly enforce automated PCDN limits that lock residential upload cleanly to `5` or `10 Mbps`. Verify with a wired direct connection to the optical modem after pausing NAS/P2P uploads; if the flat cap persists, contact the ISP to inspect/lift the upload limit.
+7. **UDP / QUIC (HTTP/3) QoS Throttling & DFS Radar Channels (`52–144`)**:
+   - If TCP speedtests look fast (`> 300 Mbps`) while short videos or meetings stall, test disabling QUIC (`chrome://flags/#enable-quic` -> Disabled) to rule out UDP QoS shaping.
+   - If 5GHz Wi-Fi drops cleanly for ~60 seconds intermittently, check if the router picked a DFS radar channel (`52–144`) and lock it to a non-DFS channel (`36–48` or `149–161`).
+8. **USB 3.0 Peripheral 2.4GHz Interference**:
+   - Unshielded USB 3.0 SSDs/hubs emit broadband noise across `2.4–2.5 GHz`, simultaneously degrading 2.4GHz Wi-Fi and Bluetooth mice/audio on nearby laptops/minis. Unplug to verify in 5 seconds, move peripherals onto a shielded extension cable, or lock clients to `5GHz`.
 
 ---
 

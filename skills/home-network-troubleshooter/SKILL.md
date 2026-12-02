@@ -19,7 +19,7 @@ description: >-
    - **不要**在第一轮同时要求切 5G、进手机系统查开关、或扫局域网二维码。
    - 若当前运行在同局域网桌面环境中，可在后台静默跑一次 `bash scripts/diagnose_mac.sh --quick`（从 Skill 目录运行）作宿主对照，仅在能明显补充线索时用一句话带过，不把桌面日志硬塞成主要回复。
 2. **用户已发测速数字、截图或「体检报告」**：
-   - **分支 A（测速来自当前电脑，如标注 `设备与位置：电脑浏览器`，且 Agent 具备本地终端权限）**：先自动执行一次**纯只读、不改配置、不断网**的本机快检（macOS 执行 `bash scripts/diagnose_mac.sh --quick`，Windows 执行 `scripts/diagnose_win.ps1 -Quick`，从 Skill 目录运行），一次性补全本机网卡协商（`100baseTX` vs `1000baseT`）、Wi-Fi 频段/频宽/RSSI/TxRate/企业认证识别、系统代理与 TUN、网关分段 Ping、**DNS 解析耗时对比（系统默认 vs `223.5.5.5`）、IPv6 真通探测（防 IPv6 黑洞）、1 秒本机后台流量、MTU 黑洞、前 4 跳 Traceroute（双层 NAT/桥接辅助判断）及 macOS `awdl0` 延迟尖刺**；若识别为企业/高密 Wi-Fi（如 `WPA2/WPA3 Enterprise` 或 `5GHz 20MHz`）则免给家用光猫/路由修改建议。再结合网页测速数字与用户标注的**宽带套餐基准 / 当前痛点**直接输出带完整链路证据的根因结论，并给出最值得做的唯一下一步手动/配置动作。
+   - **分支 A（测速来自当前电脑，如标注 `设备与位置：电脑浏览器`，且 Agent 具备本地终端权限）**：先自动执行一次**纯只读、不改配置、不断网**的本机快检（macOS 执行 `bash scripts/diagnose_mac.sh --quick`，Windows 执行 `scripts/diagnose_win.ps1 -Quick`，偶发跳 Ping/断流可按需加 `--watch 30` / `-Watch 30` 采集 30 秒 P95/P99 尾延迟），一次性补全本机网卡协商（`100baseTX` vs `1000baseT`）、插线却走 Wi-Fi 误配、接口错误帧增量（`Ierrs/Oerrs` 抓“伪千兆”）、Wi-Fi 频段/频宽/同频邻居数/DFS 雷达信道（52–144）/企业认证识别、系统代理与隐形网络扩展（`systemextensionsctl`）、Windows TCP Auto-Tuning/流量控制与 EEE、网关分段与三路对照 Ping（`223.5.5.5` / `119.29.29.29` / `1.1.1.1`）、**DNS 解析耗时对比、IPv6 真通探测（防 IPv6 黑洞）、1 秒本机后台流量、MTU 黑洞、前 4 跳 Traceroute 及 macOS `awdl0` 延迟尖刺**；若识别为企业/高密 Wi-Fi（如 `WPA2/WPA3 Enterprise` 或 `5GHz 20MHz`）则免给家用光猫/路由修改建议。再结合网页测速数字（含**单线程 vs 多线程比值**）与用户标注的**宽带套餐基准 / 当前痛点**直接输出带完整链路证据的根因结论，并给出最值得做的唯一下一步手动/配置动作。
    - **分支 B（测速来自手机/另一台设备、无本地终端权限，或涉及物理操作/路由器后台调整）**：对照 [手机端排查与测速结果速查指南](./references/mobile-and-speedtest-guide.md) 结合宽带套餐基准立刻给出白话解读（如 `90–98 Mbps` 百兆线/口、`40–70 Mbps` 粘在 2.4GHz、负载延迟飙升 Bufferbloat、代理出口劫持、千兆 Wi-Fi 隔墙物理上限），然后退回**每次只给出最值得做的 1 个最低成本手动验证动作**（例如：关代理原地复测、在卧室开关一次 Wi-Fi 测漫游粘滞、切 5G 试刷 10 秒排除单 App、或暂停网盘/iCloud 上传后复测）。
 3. **用户明确要求直接检测/优化面前的这台电脑**：
    - 在 macOS 执行 `bash scripts/diagnose_mac.sh --quick`（需要实际吞吐读数时加 `--speed`，Windows 运行 `scripts/diagnose_win.ps1 -Quick`）。立刻简短回报测了哪台设备、发现了什么，以及唯一下一步只改哪一项（需要测手机或结合国内测速解读时再附 `https://speedtest.dayai.vip`）。
@@ -38,8 +38,11 @@ description: >-
 | 内网手机 `> 400 Mbps` 但公网测速 `< 100 Mbps` | 宽带出口、光猫桥接/拨号、路由器 WAN 协商或代理分流。 |
 | 内网和公网一起慢，靠近主路由或原地开关 Wi-Fi 后翻倍 | 无线频段（`2.4G` vs `5G`）、`80MHz` vs `160MHz` 干扰、Sticky Client 或无线 Mesh 回程。 |
 | 局域网与空闲 Ping 正常，但负载延迟飙升或恰在同步时变慢 | 检查本机后台流量快照（`> 1.5 Mbps`）是否网盘/iCloud 偷跑，或路由器 Bufferbloat。 |
-| 测速带宽正常但打开网页/App 转圈或大接口卡死 | 检查 DNS 解析耗时差（`> 100 ms`）、IPv6 黑洞（有地址但 `2400:3200::1` 不通）或 MTU 黑洞（`DF 1464B` 不通）。 |
-| Wi-Fi 信号良好却出现周期性高延迟尖刺（macOS） | 检查 `awdl0`（隔空投送/随航/通用控制）抢频扫频，或前 4 跳 Traceroute 排查双层 NAT。 |
+| 多线程测速高但单线程暴跌（`< 35%`） | 微丢包 / 伪千兆接口错误帧（`Ierrs/Oerrs`）/ Windows TCP Auto-Tuning 被禁用 / 单流整形。 |
+| TCP 测速满速，但刷视频/会议/图床仍明显卡顿 | 检查 **UDP/QUIC QoS 限速**（浏览器临时关闭 QUIC 对比）、DNS 耗时差、IPv6 黑洞或 MTU 黑洞（`DF 1464B`）。 |
+| 上行被精准锁死在 `5` 或 `10 Mbps` 整（直连光猫不变） | 高度疑似**运营商 PCDN 误杀限速**，需核查宽带业务或联系运营商解除上行限制。 |
+| Wi-Fi 偶发断流 1 分钟，或高负载掉速 / 扩展坞并发卡顿 | 检查 **DFS 雷达信道（52–144）退避**、光猫弱电箱过热/收光功率 `< -27 dBm`，或 **USB 3.0 外设干扰 2.4GHz**。 |
+| Wi-Fi 信号良好却出现周期性高延迟尖刺（macOS） | 检查 `awdl0`（隔空投送/随航/通用控制）抢频扫频、`--watch 30` P95/P99，或前 4 跳 Traceroute 排查双层 NAT。 |
 | 公网和局域网基线稳定，只有 NAS 或远程桌面卡 | 核对直连 vs 中继、代理 LAN 绕过，参考 [Mesh、NAS 与代理排查参考](./references/mesh-and-nas-pitfalls.md)。 |
 
 ## 阶段三：何时进入路由器后台
