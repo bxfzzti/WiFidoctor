@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# 用法：./diagnose_mac.sh [--quick] [--speed] [--watch [秒]] [主路由IPv4] [子路由IPv4] [NAS IPv4]
+# 用法：./diagnose_mac.sh [--quick] [--speed] [--watch [秒]] [--lan] [主路由IPv4] [子路由IPv4] [NAS IPv4]
 
 set -u
 
 QUICK=0
 FORCE_SPEED=0
 WATCH_SECS=0
+SCAN_LAN=0
 PING_COUNT=10
 PING_TIMEOUT=6
 
@@ -19,6 +20,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --speed)
       FORCE_SPEED=1
+      shift
+      ;;
+    --lan)
+      SCAN_LAN=1
       shift
       ;;
     --watch)
@@ -523,6 +528,56 @@ else
 fi
 
 echo
+if [ "$SCAN_LAN" = 1 ]; then
+  echo "=== 9B. 局域网在线设备快扫 (--lan，MAC 后缀已脱敏) ==="
+  arp -an 2>/dev/null | awk '
+    function pad2(s) { s = toupper(s); return (length(s) == 1 ? "0" s : s); }
+    {
+      ip = $2; gsub(/[()]/, "", ip);
+      mac = $4;
+      if (mac == "(incomplete)" || mac == "" || ip ~ /\.255$/ || ip ~ /^(224|239|255)\./ || tolower(mac) == "ff:ff:ff:ff:ff:ff") next;
+      n = split(mac, m, ":");
+      if (n != 6) next;
+      b1 = pad2(m[1]); b2 = pad2(m[2]); b3 = pad2(m[3]);
+      oui = b1 ":" b2 ":" b3;
+      second = substr(b1, 2, 1);
+      vendor = "其他设备";
+      if (second ~ /[26AE]/) {
+        vendor = "移动/隐私设备(随机MAC)";
+      } else if (oui ~ /^(64:64:4A|00:9E:C8|28:6C:07|34:CE:00|78:11:DC|50:64:2B|8C:BE:BE|C4:0B:CB|9C:9D:7E|F0:B4:29)$/) {
+        vendor = "小米/Redmi";
+      } else if (oui ~ /^(00:E0:FC|48:46:FB|88:CE:FA|D4:6A:A8|E0:24:7F|10:44:00|28:3C:E4|A4:CA:A0|70:8C:B6)$/) {
+        vendor = "华为/荣耀";
+      } else if (oui ~ /^(C8:80:6D|C8:5C:CC|F0:18:98|A4:83:E7|3C:06:30|14:7D:DA|AC:BC:32|BC:92:6B|88:66:5A|D0:81:7A)$/) {
+        vendor = "Apple";
+      } else if (oui ~ /^(C4:12:34|50:C7:BF|EC:17:2F|D8:07:B6|1C:3B:F3|B0:95:8E|84:16:F9)$/) {
+        vendor = "TP-Link";
+      } else if (oui ~ /^(04:92:26|2C:FD:A1|AC:9E:17|38:D5:47|F0:2F:74)$/) {
+        vendor = "华硕 ASUS";
+      } else if (oui ~ /^(00:11:32|90:09:D0)$/) {
+        vendor = "群晖 Synology NAS";
+      } else if (oui ~ /^(18:FE:34|24:0A:C4|30:AE:A4|7C:DF:A1)$/) {
+        vendor = "乐鑫 IoT/智能家居";
+      } else if (oui ~ /^(00:E0:4C|10:7B:44|80:FA:5B|98:FA:9B)$/) {
+        vendor = "Realtek/PC 网卡";
+      }
+      total++;
+      cnt[vendor]++;
+      printf "  %-15s  %s:xx:xx:xx  [%s]\n", ip, oui, vendor;
+    }
+    END {
+      printf "共发现 %d 台近期活跃局域网设备", total+0;
+      first = 1;
+      for (v in cnt) {
+        printf "%s%s %d台", (first ? "（" : "，"), v, cnt[v];
+        first = 0;
+      }
+      if (!first) printf "）";
+      printf "\n";
+    }
+  '
+  echo
+fi
 echo "=== 10. 自动体检结论与下一步建议 ==="
 IS_WIFI_IF=0
 if [ -n "$WIFI_IF" ] && [ "$ACTIVE_IF" = "$WIFI_IF" ]; then

@@ -11,11 +11,13 @@
     .\diagnose_win.ps1
     .\diagnose_win.ps1 -Quick
     .\diagnose_win.ps1 -Watch 30
+    .\diagnose_win.ps1 -Lan
     .\diagnose_win.ps1 -MainGW 192.168.31.1 -ChildIP 192.168.31.33 -NasIP 192.168.31.36
 #>
 
 param(
     [switch]$Quick,
+    [switch]$Lan,
     [int]$Watch = 0,
     [string]$MainGW = "",
     [string]$ChildIP = "",
@@ -475,6 +477,46 @@ if ($trOut) {
     if ($cgnatSeen) {
         Write-Host "  [INFO] Carrier CGNAT (100.64.x.x) detected."
     }
+}
+
+if ($Lan) {
+    Write-Host ""
+    Write-Host "==========================================" -ForegroundColor Cyan
+    Write-Host " 6B. LAN Active Devices (-Lan, Masked)" -ForegroundColor Cyan
+    Write-Host "==========================================" -ForegroundColor Cyan
+    $neighbors = Get-NetNeighbor -AddressFamily IPv4 | Where-Object {
+        $_.State -in @("Reachable", "Stale", "Permanent") -and
+        $_.IPAddress -notmatch "\.255$" -and
+        $_.IPAddress -notmatch "^(224|239|255)\." -and
+        $_.LinkLayerAddress -and
+        $_.LinkLayerAddress -ne "FF-FF-FF-FF-FF-FF"
+    }
+    $devCount = 0
+    foreach ($nb in $neighbors) {
+        $macNorm = ($nb.LinkLayerAddress -replace "-", ":").ToUpper()
+        $parts = $macNorm.Split(":")
+        if ($parts.Length -lt 3) { continue }
+        $oui = "$($parts[0]):$($parts[1]):$($parts[2])"
+        $secondChar = $parts[0].Substring(1, 1)
+        $vendor = if ($secondChar -match "[26AE]") {
+            "移动/隐私设备(随机MAC)"
+        } elseif ($oui -match "^(64:64:4A|00:9E:C8|28:6C:07|34:CE:00|78:11:DC|50:64:2B|8C:BE:BE|C4:0B:CB|9C:9D:7E|F0:B4:29)$") {
+            "小米/Redmi"
+        } elseif ($oui -match "^(00:E0:FC|48:46:FB|88:CE:FA|D4:6A:A8|E0:24:7F|10:44:00|28:3C:E4|A4:CA:A0|70:8C:B6)$") {
+            "华为/荣耀"
+        } elseif ($oui -match "^(C8:80:6D|C8:5C:CC|F0:18:98|A4:83:E7|3C:06:30|14:7D:DA|AC:BC:32|BC:92:6B|88:66:5A|D0:81:7A)$") {
+            "Apple"
+        } elseif ($oui -match "^(C4:12:34|50:C7:BF|EC:17:2F|D8:07:B6|1C:3B:F3|B0:95:8E|84:16:F9)$") {
+            "TP-Link"
+        } elseif ($oui -match "^(00:11:32|90:09:D0)$") {
+            "群晖 Synology NAS"
+        } else {
+            "其他设备"
+        }
+        $devCount++
+        Write-Host ("  {0,-15}  {1}:xx:xx:xx  [{2}]" -f $nb.IPAddress, $oui, $vendor)
+    }
+    Write-Host "Total active LAN neighbors: $devCount"
 }
 
 Write-Host ""

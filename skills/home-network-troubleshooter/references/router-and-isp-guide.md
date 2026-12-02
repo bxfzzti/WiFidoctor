@@ -59,3 +59,20 @@ Keep local traffic (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`, `*.local`) 
 - **Symptom**: Downloading from Baidu Netdisk / cloud drive directly onto an SMB-mounted NAS over a wireless Mesh/repeater slows to `< 18 MB/s` and stalls the entire room's Wi-Fi.
 - **Root Cause**: Multi-thread random disk writes (`p2p` / segmented `.downloading` temp files) amplified across a half-duplex wireless backhaul + SMB metadata overhead.
 - **Fix**: Download to the computer's **local SSD staging folder** first (often `35–40+ MB/s`), then run a sequential **`rsync -avh --ignore-existing`** (or robocopy) to the NAS over SMB. This cuts airtime contention and prevents duplicate downloads.
+
+---
+
+## 5. 运营商报修 / 改桥接证据单模板（10086 / 10000 / 10010）
+
+当已排除家庭内网与网线问题（确认直连千兆网口），直接替换以下括号字段生成话术给客服/装维师傅，要求转高级装维或核查线路：
+
+```text
+【家庭宽带故障排查与装维核查请求】
+- 宽带套餐：<如 千兆下行 / 50M 上行>
+- 排障环境：电脑六类网线直连光猫/主路由千兆口（已关闭所有代理/VPN，已暂停后台上传）
+- 实测证据：
+  1. 国内直连测速：下载 <XX Mbps> / 单线程 <YY Mbps> / 上传 <ZZ Mbps>（Bufferbloat <评级>）
+  2. 长时延迟监控：本机到网关 P99 = <A ms>（正常），公网 223.5.5.5 丢包 <B%> / P99 = <C ms>
+  3. 具体故障特征：<光猫收光功率偏低（如 -28.5 dBm 接近临界）/ 上行被精准锁死 5M 疑似误限速 / 晚高峰丢包 / 申请光猫改桥接>
+- 诉求：<请派装维上门实测入户光衰并重做冷接或法兰 / 核查后台上行限速模板 / 协助光猫切换桥接并提供宽带拨号账号>
+```
