@@ -55,9 +55,11 @@ NAS_IP="${3:-}"
 
 TMP_WATCH_GW=""
 TMP_WATCH_PUB=""
+TMP_PING6=""
 cleanup() {
   [ -n "$TMP_WATCH_GW" ] && rm -f "$TMP_WATCH_GW"
   [ -n "$TMP_WATCH_PUB" ] && rm -f "$TMP_WATCH_PUB"
+  [ -n "$TMP_PING6" ] && rm -f "$TMP_PING6"
 }
 trap cleanup EXIT
 
@@ -65,14 +67,29 @@ route_field() {
   awk -v field="$1:" '$1 == field {print $2; exit}'
 }
 
-run_with_timeout() {
+run_ping6_bounded() {
   local secs="$1"
   shift
-  if command -v perl >/dev/null 2>&1; then
-    perl -e 'my $t=shift @ARGV; alarm $t; exec @ARGV or exit 127;' "$secs" "$@"
-  else
-    "$@"
-  fi
+  TMP_PING6="/tmp/wifidoctor_ping6.$$"
+  : > "$TMP_PING6"
+  "$@" > "$TMP_PING6" 2>&1 &
+  local pid=$!
+  local waited=0
+  local max_ticks=$((secs * 5))
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$max_ticks" ]; then
+      kill -TERM "$pid" 2>/dev/null || true
+      sleep 0.2
+      kill -KILL "$pid" 2>/dev/null || true
+      break
+    fi
+    sleep 0.2
+    waited=$((waited + 1))
+  done
+  wait "$pid" 2>/dev/null || true
+  cat "$TMP_PING6" 2>/dev/null || true
+  rm -f "$TMP_PING6"
+  TMP_PING6=""
 }
 
 mask_ipv6() {
@@ -138,11 +155,17 @@ if [ -n "$WIFI_IF" ]; then
   fi
   if grep -q "status: active" <<< "$WIFI_STATUS"; then
     AIRPORT_FULL=$(system_profiler SPAirPortDataType 2>/dev/null || true)
-    WIFI_INFO=$(awk '/Current Network Information:/{flag=1; n=0} flag{print; n++; if(n>=16) exit}' <<< "$AIRPORT_FULL")
+    WIFI_INFO=$(awk '/Current Network Information:/{flag=1; print; next} /Other Local Wi-Fi Networks:/{if(flag) exit} flag{print}' <<< "$AIRPORT_FULL")
     if [ -n "$WIFI_INFO" ]; then
       printf '%s\n' "$WIFI_INFO"
       WIFI_RSSI=$(awk -F': ' '/Signal \/ Noise:/ {split($2,a," "); gsub(/[^0-9-]/,"",a[1]); print a[1]; exit}' <<< "$WIFI_INFO")
       WIFI_CH=$(awk -F': ' '/Channel:/ {split($2,a," "); gsub(/[^0-9]/,"",a[1]); print a[1]; exit}' <<< "$WIFI_INFO")
+      if grep -qiE "Enterprise|802\.1X" <<< "$WIFI_INFO"; then
+        CORP_WIFI=1
+        echo "🏢 检测到企业 Wi-Fi 环境（WPA2/WPA3 Enterprise / 802.1X）：免给家用光猫/路由器修改建议，重点排查端侧 DNS/代理/IPv6 与本机后台流量。"
+      elif grep -qi "5GHz" <<< "$WIFI_INFO" && grep -qi "20MHz" <<< "$WIFI_INFO"; then
+        echo "ℹ️ 检测到 5GHz 仅 20MHz 频宽（常见于高密办公/酒店环境或家用路由误锁 20MHz，单设备无线速率上限偏低）。"
+      fi
       if [ -n "$WIFI_CH" ]; then
         CO_CH_COUNT=$(awk -v ch="$WIFI_CH" '
           /Other Local Wi-Fi Networks:/ {other=1}
@@ -152,14 +175,14 @@ if [ -n "$WIFI_IF" ]; then
         echo "同频邻居 AP 数量（信道 ${WIFI_CH}）：${CO_CH_COUNT} 个"
         if [ "$WIFI_CH" -ge 52 ] 2>/dev/null && [ "$WIFI_CH" -le 144 ] 2>/dev/null; then
           DFS_CH=1
-          echo "⚠️ 当前处于 DFS 雷达信道（信道 ${WIFI_CH}，52–144）：偶发断流约 1 分钟可能是雷达退避，建议改固定非 DFS 信道（36–48 或 149–161）。"
+          if [ "$CORP_WIFI" = 1 ]; then
+            echo "ℹ️ 当前处于 DFS 雷达信道（信道 ${WIFI_CH}，52–144）：企业无线由 IT 统一调度，偶发断流约 1 分钟可能是雷达退避。"
+          else
+            echo "⚠️ 当前处于 DFS 雷达信道（信道 ${WIFI_CH}，52–144）：偶发断流约 1 分钟可能是雷达退避，建议改固定非 DFS 信道（36–48 或 149–161）。"
+          fi
         elif [ "$CO_CH_COUNT" -ge 4 ]; then
           echo "🟡 信道 ${WIFI_CH} 同频邻居较多（${CO_CH_COUNT} 个），晚高峰无线容易互相抢占。"
         fi
-      fi
-      if grep -qiE "Enterprise|802\.1X" <<< "$WIFI_INFO" || { grep -qi "5GHz" <<< "$WIFI_INFO" && grep -qi "20MHz" <<< "$WIFI_INFO"; }; then
-        CORP_WIFI=1
-        echo "🏢 检测到企业/高密 Wi-Fi 环境（WPA2/WPA3 Enterprise 或 5GHz 20MHz）：免给家用光猫/路由器修改建议，重点排查端侧 DNS/代理/IPv6 与本机后台流量。"
       fi
     fi
   fi
@@ -310,10 +333,10 @@ if [ -n "$SCUTIL_DNS_SUM" ]; then
 fi
 
 if command -v dig >/dev/null 2>&1; then
-  SYS_DIG=$(run_with_timeout 3 dig +tries=1 +time=2 +stats www.baidu.com 2>/dev/null || true)
+  SYS_DIG=$(dig +tries=1 +time=2 +stats www.baidu.com 2>/dev/null || true)
   SYS_DNS_MS=$(awk '/Query time:/ {print $4; exit}' <<< "$SYS_DIG")
   SYS_DNS_SRV=$(awk '/SERVER:/ {print $3; exit}' <<< "$SYS_DIG")
-  ALI_DIG=$(run_with_timeout 3 dig @223.5.5.5 +tries=1 +time=2 +stats www.baidu.com 2>/dev/null || true)
+  ALI_DIG=$(dig @223.5.5.5 +tries=1 +time=2 +stats www.baidu.com 2>/dev/null || true)
   ALI_DNS_MS=$(awk '/Query time:/ {print $4; exit}' <<< "$ALI_DIG")
   echo "系统默认 DNS 解析耗时：${SYS_DNS_MS:-超时/失败} ms (${SYS_DNS_SRV:-未知})｜223.5.5.5 直连：${ALI_DNS_MS:-超时/失败} ms"
   if [ -z "$SYS_DNS_MS" ] && [ -n "$ALI_DNS_MS" ]; then
@@ -333,7 +356,17 @@ if command -v dig >/dev/null 2>&1; then
     else
       DNS_SUMMARY="正常 (系统 ${SYS_DNS_MS} ms / 223.5.5.5 ${ALI_DNS_MS} ms)"
     fi
-  elif [ -z "$SYS_DNS_MS" ]; then
+  elif [ -n "$SYS_DNS_MS" ]; then
+    if [ "$SYS_DNS_MS" -ge 300 ]; then
+      DNS_FLAG="RED"
+      DNS_SUMMARY="系统 DNS 偏慢 ${SYS_DNS_MS} ms（223.5.5.5 直连受限）"
+    elif [ "$SYS_DNS_MS" -ge 150 ]; then
+      DNS_FLAG="WARN"
+      DNS_SUMMARY="系统 DNS 略慢 ${SYS_DNS_MS} ms（223.5.5.5 直连受限）"
+    else
+      DNS_SUMMARY="系统 DNS ${SYS_DNS_MS} ms（223.5.5.5 直连受限）"
+    fi
+  else
     DNS_FLAG="WARN"
     DNS_SUMMARY="DNS 查询超时或当前受限"
   fi
@@ -430,7 +463,7 @@ if [ -n "$CHECK_IF" ]; then
       echo "已检测到公网 IPv6：$(mask_ipv6 "$addr")"
     done <<< "$IPV6_LIST"
     if command -v ping6 >/dev/null 2>&1; then
-      V6_OUT=$(run_with_timeout 3 ping6 -n -c 3 -i 0.3 2400:3200::1 2>&1 || true)
+      V6_OUT=$(run_ping6_bounded 3 ping6 -n -c 3 -i 0.3 2400:3200::1 || true)
       V6_RX=$(awk -F', ' '/packets received/ {for(i=1;i<=NF;i++) if($i ~ /received/){gsub(/[^0-9]/,"",$i); print $i; exit}}' <<< "$V6_OUT")
       [ -z "$V6_RX" ] && V6_RX=0
       if [ "$V6_RX" -gt 0 ]; then
@@ -472,7 +505,7 @@ fi
 NAT_STATE="UNKNOWN"
 CGNAT_SEEN=0
 if command -v traceroute >/dev/null 2>&1; then
-  TR_OUT=$(run_with_timeout 5 traceroute -n -m 4 -q 1 -w 1 223.5.5.5 2>&1 || true)
+  TR_OUT=$(traceroute -n -m 4 -q 1 -w 1 223.5.5.5 2>&1 || true)
   RFC1918_HOPS=0
   NON_PRIV_HOPS=0
   SEEN_IPS=""
@@ -648,8 +681,6 @@ elif [ "$WIRED_UNUSED" = 1 ]; then
   echo "  明明插了网线（${WIRED_ACTIVE_IF}）却依然在用 Wi-Fi（${ACTIVE_IF}）上网，这是 macOS 网络服务顺序误配，白白承受无线延迟。"
 elif [ "$NIC_ERR_WARN" = 1 ]; then
   echo "  抓到典型「伪千兆」：物理层虽显示协商正常，但正在产生接口错误帧（Ierrs/Oerrs），网线接触不良或扩展坞掉帧会让单线程网速暴跌。"
-elif [ "$CORP_WIFI" = 1 ]; then
-  echo "  当前处于企业或高密 Wi-Fi 环境：问题若发生多在代理分流、DNS 耗时或 IPv6 黑洞，不适用家用光猫/路由器改桥接方案。"
 elif [ "$IPV6_BLACKHOLE" = 1 ]; then
   echo "  发现典型「IPv6 黑洞」：系统拿到了公网 IPv6 但外网不可达，网页/App 会先等 IPv6 超时再切 IPv4 导致频繁转圈。"
 elif [ "$DNS_FLAG" = "RED" ]; then
@@ -658,6 +689,8 @@ elif [ "$MTU_BLACKHOLE" = 1 ]; then
   echo "  发现「MTU 黑洞」：小包 Ping 正常但大包无法直达，典型表现是测速正常但网页/图片/大接口经常卡住。"
 elif [ "$BG_TX_HIGH" = 1 ]; then
   echo "  本机此刻正在持续后台上传（${BG_TX_MBPS} Mbps），大概率是网盘/iCloud/同步占满家用上行造成全局卡顿。"
+elif [ "$CORP_WIFI" = 1 ]; then
+  echo "  当前处于企业或高密 Wi-Fi 环境（免改家用光猫/路由器）：其余基础指标正常，若卡顿重点排查代理分流或内网隔离。"
 elif [ "$GW_FLAG" = "RED" ]; then
   echo "  真凶在「家里无线/Mesh 内网段」：连本机到主路由的延迟抖动都已失真，和运营商无关。"
 elif [ "$DFS_CH" = 1 ]; then
@@ -682,8 +715,6 @@ elif [ "$WIRED_UNUSED" = 1 ]; then
   echo "  1. 先做这一项：打开系统设置「网络 → 底部 … 按钮 → 设定服务顺序」，把有线网口拖到 Wi-Fi 最上方。"
 elif [ "$NIC_ERR_WARN" = 1 ]; then
   echo "  1. 先做这一项：重插或更换网线/Type-C 有线扩展坞，再跑一次本脚本看 Ierrs/Oerrs 新增是否归 0。"
-elif [ "$CORP_WIFI" = 1 ]; then
-  echo "  1. 先做这一项：保持当前无线不折腾网关，优先排查代理分流、关闭无用 IPv6 或对比系统 DNS（${DNS_SUMMARY}）。"
 elif [ "$IPV6_BLACKHOLE" = 1 ]; then
   echo "  1. 先做这一项：临时将当前网卡的「配置 IPv6」改为「仅限本地链路」（或关闭无效 IPv6）后复测网页打开速度。"
 elif [ "$DNS_FLAG" = "RED" ]; then
@@ -692,6 +723,8 @@ elif [ "$MTU_BLACKHOLE" = 1 ]; then
   echo "  1. 先做这一项：检查 VPN 客户端或路由器 PPPoE MTU/MSS 钳制（建议设为 1480/1492 对应 MSS 1440）。"
 elif [ "$BG_TX_HIGH" = 1 ]; then
   echo "  1. 先做这一项：打开「活动监视器 → 网络」确认并暂停正在上传的网盘/iCloud 进程，再复测延迟。"
+elif [ "$CORP_WIFI" = 1 ]; then
+  echo "  1. 先做这一项：保持公司无线不动，若访问特定服务卡顿，优先排查代理分流、网络扩展或切换手机 5G 对比。"
 elif [ "$DFS_CH" = 1 ]; then
   echo "  1. 先做这一项：进路由器把 5GHz 信道从「自动/DFS(${WIFI_CH})」固定为 36、44 或 149。"
 elif [ "$AWDL_SPIKE" = 1 ]; then

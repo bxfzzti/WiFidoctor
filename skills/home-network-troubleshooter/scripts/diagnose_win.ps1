@@ -318,6 +318,19 @@ if (-not $sysDnsOk -and $aliDnsOk) {
     } else {
         $dnsSummary = "OK (${sysDnsMs} ms vs 223.5.5.5 ${aliDnsMs} ms)"
     }
+} elseif ($sysDnsOk) {
+    if ($sysDnsMs -ge 300) {
+        $dnsStatus = "RED"
+        $dnsSummary = "System DNS slow ${sysDnsMs} ms (223.5.5.5 direct blocked)"
+    } elseif ($sysDnsMs -ge 150) {
+        $dnsStatus = "WARN"
+        $dnsSummary = "System DNS elevated ${sysDnsMs} ms (223.5.5.5 direct blocked)"
+    } else {
+        $dnsSummary = "System DNS ${sysDnsMs} ms (223.5.5.5 direct blocked)"
+    }
+} else {
+    $dnsStatus = "WARN"
+    $dnsSummary = "DNS lookup timed out or restricted"
 }
 
 Write-Host ""
@@ -566,8 +579,6 @@ if ($linkWarn) {
     Write-Host "  物理层正在持续丢错误帧（伪千兆），多为劣质网线、水晶头接触不良或 USB 网卡掉帧，单线程吞吐会暴跌。"
 } elseif ($tcpAutoTuneDisabled) {
     Write-Host "  Windows TCP 接收窗口自动调节被禁用，会严重限制单线程高带宽下载。"
-} elseif ($corpWifi) {
-    Write-Host "  当前处于企业或受控 Wi-Fi 环境，重点检查 DNS、代理分流、IPv6 黑洞与本机上传，免给家用光猫/路由修改建议。"
 } elseif ($ipv6Blackhole) {
     Write-Host "  发现 IPv6 黑洞：拿到公网 IPv6 地址但外网不通，浏览器会先等 IPv6 超时再回退 IPv4。"
 } elseif ($dnsStatus -eq "RED") {
@@ -576,6 +587,8 @@ if ($linkWarn) {
     Write-Host "  发现 MTU 黑洞（1464B 不通但 1400B 可通），常见于 PPPoE/VPN 未钳制 MSS。"
 } elseif ($bgTxHigh) {
     Write-Host "  本机正在后台持续上传（$bgTxMbps Mbps），可能占满家用上行造成延迟飙升。"
+} elseif ($corpWifi) {
+    Write-Host "  当前处于企业或受控 Wi-Fi 环境（免给家用光猫/路由修改建议），重点排查代理分流与内网隔离。"
 } elseif ($script:gwPingStatus -eq "RED") {
     Write-Host "  真凶在家里 Wi-Fi 或 Mesh 无线回程（本机到路由器这段已经高抖动/丢包）。"
 } elseif ($script:pubPingStatus -eq "RED") {
@@ -598,8 +611,6 @@ if ($linkWarn) {
     Write-Host "  1. 先做这一项：重插或更换六类网线 / USB 扩展坞，重跑脚本观察 PacketErrors 是否停止增长。"
 } elseif ($tcpAutoTuneDisabled) {
     Write-Host "  1. 先做这一项：以管理员运行 `netsh int tcp set global autotuninglevel=normal` 后去 https://speedtest.dayai.vip 复测单线程。"
-} elseif ($corpWifi) {
-    Write-Host "  1. 先做这一项：保持无线设置不动，优先核对系统代理、DNS（$dnsSummary）或关闭无效 IPv6。"
 } elseif ($ipv6Blackhole) {
     Write-Host "  1. 先做这一项：在网卡属性中临时取消勾选「Internet 协议版本 6 (TCP/IPv6)」后复测网页加载速度。"
 } elseif ($dnsStatus -eq "RED") {
@@ -608,6 +619,8 @@ if ($linkWarn) {
     Write-Host "  1. 先做这一项：检查 VPN 客户端或路由器 PPPoE MTU（设为 1480/1492 并开启 MSS 钳制）。"
 } elseif ($bgTxHigh) {
     Write-Host "  1. 先做这一项：在「任务管理器 -> 性能/进程」暂停正在高上传的网盘/同步/更新进程后复测。"
+} elseif ($corpWifi) {
+    Write-Host "  1. 先做这一项：保持公司无线不动，若特定服务卡顿优先核对系统代理或切换手机 5G 对比。"
 } elseif ($script:gwPingStatus -eq "RED" -or $script:gwPingStatus -eq "WARN") {
     Write-Host "  1. 先做这一项：检查 Wi-Fi 是否连在 2.4GHz、靠近主路由或插网线复测一次对比。"
 } elseif ($hasProxyOrVpn) {
