@@ -554,10 +554,10 @@ fi
 echo
 echo "=== 9. 吞吐与负载响应 (Bufferbloat) ==="
 if [ "$QUICK" = 1 ] && [ "$FORCE_SPEED" = 0 ]; then
-  echo "已跳过（--quick 模式）；加 --speed 可直接测吞吐，或在浏览器打开 https://speedtest.dayai.vip 测国内上下行与单线程比值。"
+  echo "已跳过（--quick 模式）；加 --speed 可直接测吞吐，或用任意测速站（如 test.ustc.edu.cn / speedtest.net / speedtest.dayai.vip）测上下行与单线程。"
 elif command -v networkQuality >/dev/null 2>&1; then
   if [ "$PROXY_WARN" = 1 ] || [ "$NETEXT_ACTIVE" = 1 ]; then
-    echo "⚠️ 检测到系统代理或网络扩展已开启，以下 networkQuality 结果可能受代理节点影响（国内直连可在浏览器打开 https://speedtest.dayai.vip 对照）。"
+    echo "⚠️ 检测到系统代理或网络扩展已开启，以下 networkQuality 结果可能受代理节点影响（可在浏览器用 test.ustc.edu.cn 或关闭代理后直连对照）。"
   fi
   networkQuality -s 2>/dev/null || echo "networkQuality 执行失败或当前离线。"
 else
@@ -738,7 +738,7 @@ elif [ "$GW_FLAG" = "RED" ] || { [ "$GW_FLAG" = "WARN" ] && [ "$IS_WIFI_IF" = 1 
 elif [ "$PROXY_WARN" = 1 ] || [ "$NETEXT_ACTIVE" = 1 ]; then
   echo "  1. 先做这一项：临时关闭系统代理/VPN 扩展，或确认已绕过局域网段（192.168.0.0/16）及国内网盘/远程桌面进程。"
 else
-  echo "  1. 先做这一项：打开 https://speedtest.dayai.vip 在卡顿设备/房间测一次真实上下行与单线程比值；若抓偶发跳 Ping 可跑 --watch 30。"
+  echo "  1. 先做这一项：用任意常用测速工具（test.ustc.edu.cn / speedtest.net / 可选配套 speedtest.dayai.vip）在卡顿房间测一次上下行与延迟；抓偶发跳 Ping 可跑 --watch 30。"
 fi
-echo "  2. 用 AI 深度排障：把上面完整输出直接发给 AI；如果你使用 Claude Code / Antigravity / Codex，可直接运行一行命令安装 WiFidoctor Skill（会自动提示安装位置和触发方法）："
-echo "     curl -fsSL https://speedtest.dayai.vip/install.sh | bash"
+echo "  2. 用 AI 深度排障 & 路由器调优：把上面完整输出和你的路由器型号发给 AI；完整只读脚本与 Skill 源码见："
+echo "     https://github.com/bxfzzti/WiFidoctor"

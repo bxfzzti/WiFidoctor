@@ -40,17 +40,16 @@
 
 ---
 
-## 3. 手机 / 电脑通用测速入口（零安装、无广告）
+## 3. 手机 / 电脑通用测速入口（零安装、无广告，任选其一）
 
-1. **首选一体化入口（当前页直连测速 + 自动解读 + 一键发给 AI）**
-   - **WiFidoctor Speedtest**：`https://speedtest.dayai.vip`
-   - 手机、电脑点开即按「开始测速」，直连国内多线 CDN 边缘节点在 7 秒内测出下载速度、空闲延迟/抖动与并发负载延迟（绕开海外节点误差）；测完自动出原因解读与下一步建议，并支持「换个房间对比」和「一键复制结果发给 AI 排查」。
-2. **国内运营商峰值对照（纯网页，无广告）**
+1. **国内高校与公共测速站（纯网页，无广告，推荐优先对比）**
    - **中科大测速网**：`https://test.ustc.edu.cn`（国内高校公益 LibreSpeed，无广告，可测 IPv4/IPv6、延迟、抖动、下载与上传，并显示归属运营商）。
    - **南京大学测速网**（备用）：`https://test.nju.edu.cn`。
-   - **Cloudflare / Waveform**（专门查海外链路与 Bufferbloat 评级）：`https://speed.cloudflare.com`、`https://www.waveform.com/tools/bufferbloat`。
-   - **浏览器提示**：请用手机自带 **Safari / Chrome** 打开，尽量不要在微信内置浏览器内直接测速（易受内置容器限流或缓存影响）。
-3. **国内无广告 App / 小程序**
+   - **Speedtest / Fast / Cloudflare / Waveform**：`https://www.speedtest.net`、`https://fast.com`、`https://speed.cloudflare.com`、`https://www.waveform.com/tools/bufferbloat`（查海外链路与 Bufferbloat 评级）。
+2. **可选本仓库开源配套工作台（含单线程占比与一键生成 AI 报告）**
+   - **WiFidoctor Speedtest**：`https://speedtest.dayai.vip`（Worker 与前端源码完全公开于本仓库 [`web/`](../../../web) 目录，无数据库/Cookie；测速流量由浏览器直连公共节点，仅作快速定位配套，可随时用上方任意站点替代）。
+3. **浏览器提示与无广告 App**
+   - 请用手机自带 **Safari / Chrome** 打开网页测速，尽量不要在微信内置浏览器内直接测速（易受内置容器限流或缓存影响）。
    - **全球网测**（中国信通院出品）：测宽带达标率、网页/视频体验直观。
    - **花瓣测速**（华为出品，无广告）：适合安卓/鸿蒙用户，部分机型可直接联动查看 Wi-Fi 信道与信号强度。
 

@@ -1,69 +1,109 @@
-# WiFidoctor · 家庭网络测速与优化提速
+# WiFidoctor · 家庭网络测速定界与路由器/Wi-Fi 调优闭环
 
-**家里 Wi-Fi 慢、延迟高，或者动不动掉线？** 先用手机或电脑打开 **[https://speedtest.dayai.vip](https://speedtest.dayai.vip)** 3 秒测出国内真实上下行与抖动，再用 AI 分段定位 Wi-Fi、宽带、代理或远程桌面卡顿。找到线索后按实测调整，再用同样方式复测。
+**家里 Wi-Fi 慢、隔墙断流、延迟飙升，到底该调路由器哪个参数，还是宽带/网线背锅？**  
+WiFidoctor 是一套**「只读证据定位 + 路由器参数精准调优 + 同条件复测验收」**的开源排障与优化工具（MIT License）。
 
-装好 Skill 后，可以直接用这句话开始。
+装好 Skill 后，可直接向你的 AI 助手说：
 
-> 帮我优化一下网速。
+> 帮我优化一下网速，我的路由器是【品牌/型号】。
 
-**启动不需要登录路由器。** AI 先给一键测速与自动解读，拿到线索后按需做终端快检或局域网手机扫码测速。需要确认全家设备实时流量、实际 Mesh 拓扑、WAN 或 QoS 配置，以及需要改路由器设置时，再进后台。
+---
 
-- **3 秒实时测速工作台**：**[https://speedtest.dayai.vip](https://speedtest.dayai.vip)**（手机/电脑通用，测完直接出解读并一键复制发给 AI）
+## 核心能力：不是只测速，而是「定界 → 调优 → 复测」闭环
 
-## 包含内容
+1. **端侧与全链路定界**：通过只读本地脚本（macOS / Windows）、手机局域网探针（`mobile_probe.py`）和任一网页测速结果，区分 4 芯百兆线（`100baseTX`）、2.4GHz 粘连、DFS 雷达退避、双频无线 Mesh 互抢、Bufferbloat 排队拥塞、代理误劫持与运营商双层 NAT / PCDN 限速。
+2. **6 大品牌路由器参数精准优化**：内置**小米/Redmi、华硕 ASUS、TP-Link、华为/荣耀、中兴、OpenWrt** 精确后台入口与高频调优矩阵：
+   - **频宽与信道优化**：`80MHz` vs `160MHz` 穿墙信噪比权衡、避开 DFS 雷达信道（52–144）固定 `36/44/149`、拆分「双频合一」防手机粘在 2.4GHz；
+   - **Mesh 与多路由拓扑**：何时拆双频无线 Mesh 改独立 SSID 无线中继、避开单买三频路由大坑、何时拉 ¥150 隐形光纤有线回程；
+   - **QoS / Bufferbloat 治理**：路由限速（实测上行 85%–90%）与 OpenWrt SQM (`cake`) 压低负载延迟；
+   - **代理旁路与双层 NAT 护栏**：局域网 CIDR 与网盘/远程桌面 `DIRECT` 放行，未核实光猫桥接与宽带账号前绝不盲改 PPPoE。
+3. **为什么不索要路由器密码全自动改配置？**  
+   对消费级家用路由器，盲目通过未公开接口或远程重置路由器极易造成用户断网锁死且暴露管理员口令/宽带账密。因此 WiFidoctor 采用**「精确品牌菜单指路 + 路由器后台截图导游 + OpenWrt 可审阅 CLI 命令」**三合一模式，改前记录原值、每次只改 1 项、同位置复测验收、变差立即回退（详见 [SECURITY.md](./SECURITY.md)）。
 
-- `PROMPT.md` 面向普通用户的通用 AI 提示词（豆包 / DeepSeek / ChatGPT 等直接可用）
-- `skills/home-network-troubleshooter/SKILL.md` 先测速再定界、登录条件和复测流程
-- `skills/home-network-troubleshooter/agents/openai.yaml` Skill 中文名称与默认触发描述
-- `skills/home-network-troubleshooter/scripts/diagnose_mac.sh` macOS 网卡协商、分段 Ping、代理、Bufferbloat 与自动结论
-- `skills/home-network-troubleshooter/scripts/diagnose_win.ps1` Windows PowerShell 一键诊断脚本（含自动结论）
-- `skills/home-network-troubleshooter/scripts/mobile_probe.py` 零依赖局域网手机扫码内网测速与走动抖动探针
-- `skills/home-network-troubleshooter/references/mobile-and-speedtest-guide.md` 手机端自检与测速指纹速查表
-- `skills/home-network-troubleshooter/references/mesh-and-nas-pitfalls.md` Mesh 回程、无线频宽、NAS 和代理排查参考
-- `skills/home-network-troubleshooter/references/router-and-isp-guide.md` 主流品牌路由、光猫桥接与代理旁路速查表
+---
 
-## 快速安装
+## 安装方式（安全、透明、可先审阅源码）
 
-### 一键全局安装（推荐，支持 Antigravity / Claude Code / Codex）
+### 方式 1：推荐 — `git clone` 零远程管道安装
+
+先拉取并审阅仓库源码，再把 Skill 目录复制到对应 AI 工具目录：
 
 ```bash
-# macOS / Linux
-curl -fsSL https://speedtest.dayai.vip/install.sh | bash
+git clone https://github.com/bxfzzti/WiFidoctor.git
+cd WiFidoctor
+
+# 安装到 Antigravity / Gemini
+mkdir -p ~/.gemini/config/skills
+cp -R skills/home-network-troubleshooter ~/.gemini/config/skills/
+
+# 如果使用 Claude Code / Codex，可一并复制（或仅装到当前项目 .agents/skills/）
+# cp -R skills/home-network-troubleshooter ~/.claude/skills/
+# cp -R skills/home-network-troubleshooter ~/.codex/skills/
+```
+
+### 方式 2：先下载安装脚本审阅，再执行（GitHub Raw）
+
+```bash
+# macOS / Linux（建议先 cat install.sh 审阅后再运行）
+curl -fsSL https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/scripts/install.sh -o /tmp/wifidoctor_install.sh
+less /tmp/wifidoctor_install.sh
+bash /tmp/wifidoctor_install.sh
 ```
 
 ```powershell
-# Windows PowerShell
-irm https://speedtest.dayai.vip/install.ps1 | iex
+# Windows PowerShell（先保存审阅后再执行）
+irm https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/scripts/install.ps1 -OutFile $env:TEMP\wifidoctor_install.ps1
+notepad $env:TEMP\wifidoctor_install.ps1
+& $env:TEMP\wifidoctor_install.ps1
 ```
 
-安装完成后新开一个 AI 对话，直接发送 `帮我优化一下网速` 即可触发。
+---
 
-### 手动在项目内安装
+## 30 秒只读本机诊断脚本（免装 Skill 也可直接跑）
 
-```bash
-mkdir -p .agents/skills
-cp -R skills/home-network-troubleshooter .agents/skills/
-```
-
-### 普通用户 30 秒免安装诊断（自动输出三段结论）
+所有脚本均为**纯只读查询**，不会修改你的任何网卡、DNS 或路由器设置，且自动脱敏公网 IPv6 后缀、traceroute 末段与 `--lan` 扫描 MAC 后缀（可先打开源码文件审阅）：
 
 ```bash
-# macOS（加 -s -- --quick 可 5 秒快检跳过测速）
-curl -fsSL https://speedtest.dayai.vip/mac.sh | bash
-
-# Windows PowerShell
-irm https://speedtest.dayai.vip/win.ps1 | iex
-```
-
-### 手动运行本地诊断脚本
-
-```bash
-# 先看连接、路由、代理和短样本延迟
+# macOS：直接克隆后运行（--quick 可 5 秒跳过测速，--watch 30 抓 P95/P99 尾延迟，--lan 扫在线设备）
 ./skills/home-network-troubleshooter/scripts/diagnose_mac.sh --quick
-# 运行完整基础诊断（含 networkQuality 测速）
-./skills/home-network-troubleshooter/scripts/diagnose_mac.sh
-# 已知主路由、子路由或 NAS 地址时，也可以手动指定
-./skills/home-network-troubleshooter/scripts/diagnose_mac.sh 192.168.31.1 192.168.31.33 192.168.31.36
+
+# 或从 GitHub Raw 下载审阅后运行
+curl -fsSL https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/skills/home-network-troubleshooter/scripts/diagnose_mac.sh -o /tmp/diagnose_mac.sh
+bash /tmp/diagnose_mac.sh --quick
 ```
 
-使用 VPN 时，如果默认路由经过隧道，请填入实际的局域网网关。公网探测会标出所走接口。
+```powershell
+# Windows PowerShell：下载审阅后运行（支持 -Quick / -Watch 30 / -Lan）
+irm https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/skills/home-network-troubleshooter/scripts/diagnose_win.ps1 -OutFile $env:TEMP\diagnose_win.ps1
+powershell -ExecutionPolicy Bypass -File $env:TEMP\diagnose_win.ps1 -Quick
+```
+
+---
+
+## 仓库目录结构
+
+- `skills/home-network-troubleshooter/SKILL.md` — 诊断定界、路由器调优矩阵与复测闭环指令
+- `skills/home-network-troubleshooter/agents/openai.yaml` — Skill 显示名称与默认触发描述
+- `skills/home-network-troubleshooter/scripts/diagnose_mac.sh` — macOS 网卡协商、分段 Ping、DNS/IPv6/MTU/NAT 与自动结论
+- `skills/home-network-troubleshooter/scripts/diagnose_win.ps1` — Windows PowerShell 只读诊断脚本（含 TCP Auto-Tuning/EEE/限速服务检查）
+- `skills/home-network-troubleshooter/scripts/mobile_probe.py` — 零第三方依赖局域网手机扫码内网测速探针
+- `skills/home-network-troubleshooter/references/router-and-isp-guide.md` — 6 大品牌路由器参数调优、光猫坑位、代理旁路与运营商报修证据单
+- `skills/home-network-troubleshooter/references/mesh-and-nas-pitfalls.md` — 双频 Mesh vs 无线中继、80/160MHz、隐形光纤与 NAS/远程桌面排查
+- `skills/home-network-troubleshooter/references/mobile-and-speedtest-guide.md` — 手机端自检清单、多测速工具对比与特征速查
+- `scripts/install.sh` / `scripts/install.ps1` — 公开可审计的 GitHub 安装脚本
+- `web/` — 可选配套测速工作台（Cloudflare Worker）完整开源代码与 Vitest 单测
+- `PROMPT.md` — 面向网页/手机 AI（豆包 / DeepSeek / ChatGPT / Kimi）的通用提示词
+- `SECURITY.md` — 安全边界、只读承诺与隐私数据流说明
+- `LICENSE` — MIT License
+
+---
+
+## 关于测速入口与可选开源配套工作台（完全可替代）
+
+WiFidoctor **不绑定任何特定测速网站**。你可以随时使用中科大 `https://test.ustc.edu.cn`、`https://www.speedtest.net`、`https://fast.com`、`https://speed.cloudflare.com`、全球网测/花瓣测速，或纯本机脚本完成整套排障与路由优化。
+
+同时，本仓库在 [`web/`](./web) 目录下开源了一个同作者维护的轻量配套测速页 **[https://speedtest.dayai.vip](https://speedtest.dayai.vip)**（可自行用 `web/` 源码部署到自己的 Cloudflare Workers）：
+- **无状态零存储**：无数据库、无 KV/D1、无 Cookie、无第三方统计，服务端日志仅记录 `method/path/status`。
+- **`/api/meta` 透明性**：仅在边缘侧返回脱敏后的 IP（`.xxx` / `:xxxx:xxxx`）、城市与运营商名，用于页面展示出口归属与判断代理分流，不做任何保存。
+- **浏览器直连公共 CDN**：下载与上传压测均直接由用户浏览器向前端源码公开列出的公共边缘节点发起，测速流量不经 `dayai.vip` 中转。
+- 若国内直连 GitHub Raw 较慢，`https://speedtest.dayai.vip/{mac.sh,win.ps1,install.sh,install.ps1}` 亦同步托管与本仓库逐字节一致的脚本镜像（推荐优先使用 GitHub 源）。

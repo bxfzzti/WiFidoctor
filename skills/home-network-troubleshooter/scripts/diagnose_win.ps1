@@ -610,7 +610,7 @@ if ($linkWarn) {
 } elseif ($nicErrWarn) {
     Write-Host "  1. 先做这一项：重插或更换六类网线 / USB 扩展坞，重跑脚本观察 PacketErrors 是否停止增长。"
 } elseif ($tcpAutoTuneDisabled) {
-    Write-Host "  1. 先做这一项：以管理员运行 `netsh int tcp set global autotuninglevel=normal` 后去 https://speedtest.dayai.vip 复测单线程。"
+    Write-Host "  1. 先做这一项：以管理员运行 `netsh int tcp set global autotuninglevel=normal` 后用任意测速网站（如 test.ustc.edu.cn / speedtest.net / speedtest.dayai.vip）复测单线程。"
 } elseif ($ipv6Blackhole) {
     Write-Host "  1. 先做这一项：在网卡属性中临时取消勾选「Internet 协议版本 6 (TCP/IPv6)」后复测网页加载速度。"
 } elseif ($dnsStatus -eq "RED") {
@@ -626,9 +626,8 @@ if ($linkWarn) {
 } elseif ($hasProxyOrVpn) {
     Write-Host "  1. 先做这一项：确认代理为绕过大陆与局域网模式（非全局），或关闭代理后复测。"
 } else {
-    Write-Host "  1. 先做这一项：打开 https://speedtest.dayai.vip 测一次多线程+单线程比值；抓偶发卡顿可跑 -Watch 30。"
+    Write-Host "  1. 先做这一项：用任意常用测速工具（test.ustc.edu.cn / speedtest.net / speedtest.dayai.vip）测一次上下行与延迟；抓偶发卡顿可跑 -Watch 30。"
 }
-Write-Host "  2. 用 AI 深度排障：把完整输出复制发给 AI；或运行下方命令安装 WiFidoctor Skill（home-network-troubleshooter），由 AI 带你逐段定位："
-Write-Host "     irm https://speedtest.dayai.vip/install.ps1 | iex"
-Write-Host "     (GitHub: https://github.com/bxfzzti/WiFidoctor)"
+Write-Host "  2. 用 AI 深度排障与路由器调优：把完整输出和路由器型号发给 AI；只读脚本与 Skill 开源仓库："
+Write-Host "     https://github.com/bxfzzti/WiFidoctor"
 Write-Host "Privacy Notice   : Global IPv6 and public traceroute suffixes masked; no credentials collected."
