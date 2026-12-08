@@ -21,6 +21,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -1125,10 +1126,34 @@ class ProbeState:
         self.out_path = Path(out_path)
         self.host_info = host_info
         self.html_bytes = html_bytes
-        self.random_chunk = os.urandom(262144)  # 256 KB incompressible payload
+        self.random_chunk = os.urandom(262144)  # 256 KB incompressible fallback payload
+        self.random_mv = memoryview(self.random_chunk)
+        self.sendfile_size = 4 * 1024 * 1024  # 4 MiB page-cache ring buffer for zero-copy os.sendfile
+        self.sendfile_fp = None
+        self.sendfile_fd: Optional[int] = None
+        if hasattr(os, "sendfile"):
+            try:
+                fp = tempfile.TemporaryFile()
+                for _ in range(self.sendfile_size // len(self.random_chunk)):
+                    fp.write(self.random_chunk)
+                fp.flush()
+                self.sendfile_fp = fp
+                self.sendfile_fd = fp.fileno()
+            except OSError:
+                self.sendfile_fp = None
+                self.sendfile_fd = None
         self.lock = threading.Lock()
         self.results: List[dict] = []
         self.last_activity = time.monotonic()
+
+    def close(self) -> None:
+        if self.sendfile_fp is not None:
+            try:
+                self.sendfile_fp.close()
+            except OSError:
+                pass
+            self.sendfile_fp = None
+            self.sendfile_fd = None
 
     def touch(self) -> None:
         with self.lock:
@@ -1156,11 +1181,28 @@ class ProbeState:
             }
 
 
+class FastThreadingHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+
 def make_handler(state: ProbeState):
     prefix = f"/{state.token}"
 
     class ProbeHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+
+        def setup(self) -> None:
+            super().setup()
+            self._upload_buf: Optional[bytearray] = None
+            self._upload_mv: Optional[memoryview] = None
+            try:
+                self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024 * 1024)
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024 * 1024)
+            except OSError:
+                pass
 
         def log_message(self, fmt: str, *args) -> None:
             return  # keep stdout clean for QR & structured summaries
@@ -1219,16 +1261,34 @@ def make_handler(state: ProbeState):
                 self.send_header("Content-Length", str(total))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
+                self.wfile.flush()
                 remaining = total
-                chunk = state.random_chunk
-                chunk_len = len(chunk)
+                if state.sendfile_fd is not None:
+                    try:
+                        sock_fd = self.connection.fileno()
+                        offset = 0
+                        sf_size = state.sendfile_size
+                        while remaining > 0:
+                            step = min(remaining, sf_size - offset)
+                            sent = os.sendfile(sock_fd, state.sendfile_fd, offset, step)
+                            if sent <= 0:
+                                break
+                            remaining -= sent
+                            offset = (offset + sent) % sf_size
+                        return
+                    except (BrokenPipeError, ConnectionResetError):
+                        return
+                    except OSError:
+                        pass
+                chunk_mv = state.random_mv
+                chunk_len = len(chunk_mv)
                 try:
                     while remaining > 0:
                         if remaining >= chunk_len:
-                            self.wfile.write(chunk)
+                            self.wfile.write(chunk_mv)
                             remaining -= chunk_len
                         else:
-                            self.wfile.write(chunk[:remaining])
+                            self.wfile.write(chunk_mv[:remaining])
                             remaining = 0
                 except (BrokenPipeError, ConnectionResetError):
                     pass
@@ -1250,14 +1310,19 @@ def make_handler(state: ProbeState):
                 if content_len > max_upload:
                     self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "too large"})
                     return
+                if self._upload_buf is None:
+                    self._upload_buf = bytearray(262144)
+                    self._upload_mv = memoryview(self._upload_buf)
+                mv = self._upload_mv
+                buf_len = len(mv)
                 received = 0
                 try:
                     while received < content_len:
-                        to_read = min(262144, content_len - received)
-                        data = self.rfile.read(to_read)
-                        if not data:
+                        to_read = min(buf_len, content_len - received)
+                        n = self.rfile.readinto(mv[:to_read])
+                        if not n:
                             break
-                        received += len(data)
+                        received += n
                 except (BrokenPipeError, ConnectionResetError):
                     return
                 self._send_json(HTTPStatus.OK, {"received": received})
@@ -1312,7 +1377,7 @@ def main() -> int:
 
     # Create server first so port=0 resolves to actual port
     dummy_state = ProbeState(token, args.out, host_info, b"")
-    server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(dummy_state))
+    server = FastThreadingHTTPServer(("0.0.0.0", args.port), make_handler(dummy_state))
     actual_port = server.server_address[1]
     base_path = f"/{token}"
     url = f"http://{lan_ip}:{actual_port}{base_path}"
@@ -1373,6 +1438,7 @@ def main() -> int:
         server.serve_forever(poll_interval=0.5)
     finally:
         server.server_close()
+        dummy_state.close()
     return 0
 
 

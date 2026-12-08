@@ -55,14 +55,14 @@ describe("WiFidoctor Speedtest Worker routes", () => {
       "prefers-reduced-motion",
       "prefers-reduced-transparency",
       "prefers-contrast",
-      "touch-action: manipulation",
       "copyTextReliable",
       "copyFallback",
       "showToast",
-      "flex: 0 0 auto",
     ]) {
       expect(html).toContain(token);
     }
+    expect(html).toMatch(/touch-action:\s*manipulation/);
+    expect(html).toMatch(/\.btn-ai,\s*\.btn-sub\s*\{\s*flex:\s*(?:0 0 auto|none)/);
     expect(html).not.toContain("window.prompt(");
 
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
@@ -94,7 +94,8 @@ describe("WiFidoctor Speedtest Worker routes", () => {
       "仅在无终端权限",
       "宽带套餐与痛点",
       "mSingleSub",
-      "runSingleDownload",
+      "singleLeader",
+      "getUpBlob",
       "单线程",
       "占多线",
       "mLoadSub",
@@ -110,6 +111,27 @@ describe("WiFidoctor Speedtest Worker routes", () => {
     ]) {
       expect(html).toContain(token);
     }
+  });
+
+  it("supports Cache-Control, ETag, 304 Not Modified, and keeps /api/meta no-store", async () => {
+    const first = await handleRequest(new Request("https://speedtest.dayai.vip/"));
+    expect(first.status).toBe(200);
+    expect(first.headers.get("Cache-Control")).toContain("public, max-age=300");
+    const etag = first.headers.get("ETag");
+    expect(etag).toBeTruthy();
+    const html = await first.text();
+    expect(Buffer.byteLength(html)).toBeLessThan(120000);
+
+    const notMod = await handleRequest(
+      new Request("https://speedtest.dayai.vip/", {
+        headers: { "If-None-Match": etag! },
+      }),
+    );
+    expect(notMod.status).toBe(304);
+    expect(await notMod.text()).toBe("");
+
+    const meta = await handleRequest(new Request("https://speedtest.dayai.vip/api/meta"));
+    expect(meta.headers.get("Cache-Control")).toContain("no-store");
   });
 
   it("supports HEAD / with 200 status and empty body", async () => {

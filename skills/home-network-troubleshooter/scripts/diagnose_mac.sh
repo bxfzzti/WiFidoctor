@@ -55,11 +55,11 @@ NAS_IP="${3:-}"
 
 TMP_WATCH_GW=""
 TMP_WATCH_PUB=""
-TMP_PING6=""
+DAG_DIR=$(mktemp -d /tmp/wifidoctor_dag.XXXXXX)
 cleanup() {
   [ -n "$TMP_WATCH_GW" ] && rm -f "$TMP_WATCH_GW"
   [ -n "$TMP_WATCH_PUB" ] && rm -f "$TMP_WATCH_PUB"
-  [ -n "$TMP_PING6" ] && rm -f "$TMP_PING6"
+  [ -n "$DAG_DIR" ] && rm -rf "$DAG_DIR"
 }
 trap cleanup EXIT
 
@@ -67,29 +67,32 @@ route_field() {
   awk -v field="$1:" '$1 == field {print $2; exit}'
 }
 
+read_if_stats() {
+  netstat -ibn 2>/dev/null | awk -v iface="$1" '$1 == iface && $3 ~ /<Link/ {print $(NF-5), $(NF-4), $(NF-2), $(NF-1); exit}'
+}
+
 run_ping6_bounded() {
   local secs="$1"
   shift
-  TMP_PING6="/tmp/wifidoctor_ping6.$$"
-  : > "$TMP_PING6"
-  "$@" > "$TMP_PING6" 2>&1 &
+  local tmp_out="$DAG_DIR/ping6_${BASHPID:-$$}_$RANDOM.out"
+  : > "$tmp_out"
+  "$@" > "$tmp_out" 2>&1 &
   local pid=$!
   local waited=0
-  local max_ticks=$((secs * 5))
+  local max_ticks=$((secs * 10))
   while kill -0 "$pid" 2>/dev/null; do
     if [ "$waited" -ge "$max_ticks" ]; then
       kill -TERM "$pid" 2>/dev/null || true
-      sleep 0.2
+      sleep 0.1
       kill -KILL "$pid" 2>/dev/null || true
       break
     fi
-    sleep 0.2
+    sleep 0.1
     waited=$((waited + 1))
   done
   wait "$pid" 2>/dev/null || true
-  cat "$TMP_PING6" 2>/dev/null || true
-  rm -f "$TMP_PING6"
-  TMP_PING6=""
+  cat "$tmp_out" 2>/dev/null || true
+  rm -f "$tmp_out"
 }
 
 mask_ipv6() {
@@ -99,6 +102,35 @@ mask_ipv6() {
   echo "${prefix}:xxxx:xxxx:xxxx:xxxx"
 }
 
+run_ping_worker() {
+  local id="$1"
+  local label="$2"
+  local target="$3"
+  local count="$4"
+  local tmo="${5:-$PING_TIMEOUT}"
+  local probe_if output stats_line rtt_vals loss avg max std
+  probe_if=$(route -n get -inet "$target" 2>/dev/null | route_field interface || true)
+  output=$(ping -n -i 0.2 -c "$count" -W 1000 -t "$tmo" "$target" 2>&1 || true)
+  {
+    echo "--- $label ($target)，出口接口 ${probe_if:-未知} ---"
+    case "$probe_if" in
+      utun*|tun*|ppp*|ipsec*) echo "探测经过隧道，请结合 VPN/代理路径解读。" ;;
+    esac
+    printf '%s\n' "$output" | tail -n 3
+  } > "$DAG_DIR/ping_${id}.txt"
+  stats_line=$(grep "packet loss" <<< "$output" | head -n 1 || true)
+  loss=$(awk -F', ' '{for(i=1;i<=NF;i++) if($i ~ /packet loss/){gsub(/[^0-9.]/,"",$i); print $i; exit}}' <<< "$stats_line")
+  [ -z "$loss" ] && loss="100"
+  rtt_vals=$(awk -F'= ' '/round-trip|rtt/ {split($2,a,"/"); print a[2], a[3], a[4]}' <<< "$output" | head -n 1 || true)
+  avg=$(awk '{print $1}' <<< "$rtt_vals")
+  max=$(awk '{print $2}' <<< "$rtt_vals")
+  std=$(awk '{print $3}' <<< "$rtt_vals")
+  [ -z "$avg" ] && avg="0"
+  [ -z "$max" ] && max="0"
+  [ -z "$std" ] && std="0"
+  printf '%s %s %s %s\n' "$loss" "$avg" "$max" "$std" > "$DAG_DIR/ping_${id}.meta"
+}
+
 DEFAULT_INFO=$(route -n get -inet default 2>/dev/null || true)
 ACTIVE_IF=$(route_field interface <<< "$DEFAULT_INFO")
 if [ -z "$MAIN_GW" ]; then
@@ -106,6 +138,89 @@ if [ -z "$MAIN_GW" ]; then
     en*|bridge*) MAIN_GW=$(route_field gateway <<< "$DEFAULT_INFO") ;;
   esac
 fi
+
+HW_PORTS=$(networksetup -listallhardwareports 2>/dev/null || true)
+WIFI_IF=$(awk -F ': ' '/^Hardware Port: (Wi-Fi|AirPort)$/ {getline; print $2; exit}' <<< "$HW_PORTS")
+STAT_IF="${ACTIVE_IF:-$WIFI_IF}"
+CHECK_IF="${ACTIVE_IF:-$WIFI_IF}"
+CONTRAST_COUNT=$( [ "$QUICK" = 1 ] && echo 3 || echo 5 )
+CONTRAST_TIMEOUT=$( [ "$QUICK" = 1 ] && echo 1 || echo 2 )
+
+# === 并发 DAG 探测（零串行空等，与 1 秒流量窗口完全重叠） ===
+DAG_PIDS=()
+
+WIFI_STATUS=""
+if [ -n "$WIFI_IF" ]; then
+  WIFI_STATUS=$(ifconfig "$WIFI_IF" 2>/dev/null | awk '/inet |media:|status:/')
+  if grep -q "status: active" <<< "$WIFI_STATUS"; then
+    system_profiler SPAirPortDataType > "$DAG_DIR/airport.txt" 2>/dev/null &
+    PID_AIRPORT=$!
+  else
+    PID_AIRPORT=""
+  fi
+else
+  PID_AIRPORT=""
+fi
+
+if [ -n "$STAT_IF" ]; then
+  {
+    S1=$(read_if_stats "$STAT_IF")
+    sleep 1
+    S2=$(read_if_stats "$STAT_IF")
+    printf '%s\n%s\n' "$S1" "$S2"
+  } > "$DAG_DIR/bg.out" 2>/dev/null &
+  DAG_PIDS+=($!)
+fi
+
+{ ifconfig awdl0 2>/dev/null | head -n 1 || true; } > "$DAG_DIR/awdl.out" &
+DAG_PIDS+=($!)
+
+[ -n "$CHILD_IP" ] && { run_ping_worker "child" "Mesh 子节点" "$CHILD_IP" "$PING_COUNT" & DAG_PIDS+=($!); }
+[ -n "$NAS_IP" ]   && { run_ping_worker "nas" "局域网 NAS" "$NAS_IP" "$PING_COUNT" & DAG_PIDS+=($!); }
+[ -n "$MAIN_GW" ]  && { run_ping_worker "gw" "主路由或默认网关" "$MAIN_GW" "$PING_COUNT" & DAG_PIDS+=($!); }
+run_ping_worker "pub" "公网探测 1：AliDNS (国内基线)" "223.5.5.5" "$PING_COUNT" &
+DAG_PIDS+=($!)
+run_ping_worker "pub2" "公网探测 2：DNSPod (跨网对照)" "119.29.29.29" "$CONTRAST_COUNT" "$CONTRAST_TIMEOUT" &
+DAG_PIDS+=($!)
+run_ping_worker "intl" "公网探测 3：Cloudflare (国际出口对照)" "1.1.1.1" "$CONTRAST_COUNT" "$CONTRAST_TIMEOUT" &
+DAG_PIDS+=($!)
+
+scutil --dns 2>/dev/null | awk '/^resolver #1/{f=1} f{print; if(/^[[:space:]]*$/) exit}' | grep -E "resolver #1|nameserver\[|flags|reach" > "$DAG_DIR/scutil_dns.txt" 2>/dev/null &
+DAG_PIDS+=($!)
+if command -v dig >/dev/null 2>&1; then
+  dig +tries=1 +time=2 +stats www.baidu.com > "$DAG_DIR/dig_sys.txt" 2>/dev/null &
+  DAG_PIDS+=($!)
+  dig @223.5.5.5 +tries=1 +time=2 +stats www.baidu.com > "$DAG_DIR/dig_ali.txt" 2>/dev/null &
+  DAG_PIDS+=($!)
+fi
+
+scutil --proxy 2>/dev/null | grep -E "HTTPEnable|HTTPPort|HTTPSEnable|HTTPSPort|SOCKSEnable|SOCKSPort|ProxyAutoConfigEnable|ExceptionsList|^[[:space:]]+[0-9]+ :" > "$DAG_DIR/proxy.txt" 2>/dev/null &
+DAG_PIDS+=($!)
+{ route -n get -inet 223.5.5.5 2>/dev/null | route_field interface || true; } > "$DAG_DIR/pub_if.txt" &
+DAG_PIDS+=($!)
+systemextensionsctl list 2>/dev/null | grep -i "activated enabled" > "$DAG_DIR/netext.txt" 2>/dev/null &
+DAG_PIDS+=($!)
+scutil --nc list 2>/dev/null | grep -i "(Connected)" > "$DAG_DIR/nc.txt" 2>/dev/null &
+DAG_PIDS+=($!)
+
+IPV6_LIST=""
+if [ -n "$CHECK_IF" ]; then
+  IPV6_LIST=$(ifconfig "$CHECK_IF" 2>/dev/null | awk '/inet6 / && $2 !~ /^fe80:/ && $2 !~ /^fd/ && $2 !~ /^fc/ {print $2}')
+  if [ -n "$IPV6_LIST" ] && command -v ping6 >/dev/null 2>&1; then
+    run_ping6_bounded 2 ping6 -n -c 3 -i 0.2 2400:3200::1 > "$DAG_DIR/v6.out" &
+    DAG_PIDS+=($!)
+  fi
+fi
+
+ping -D -s 1464 -c 2 -i 0.2 -W 800 -t 2 223.5.5.5 > "$DAG_DIR/mtu1464.out" 2>&1 &
+DAG_PIDS+=($!)
+ping -D -s 1400 -c 2 -i 0.2 -W 800 -t 2 223.5.5.5 > "$DAG_DIR/mtu1400.out" 2>&1 &
+DAG_PIDS+=($!)
+
+for ttl in 1 2 3 4; do
+  ping -n -m "$ttl" -c 1 -W 800 -t 1 223.5.5.5 > "$DAG_DIR/ttl_${ttl}.out" 2>&1 &
+  DAG_PIDS+=($!)
+done
 
 echo "=== 1. 默认 IPv4 路由 ==="
 echo "出口接口：${ACTIVE_IF:-未知}"
@@ -122,8 +237,6 @@ WIFI_CH=""
 CO_CH_COUNT=0
 WIFI_RSSI=""
 AWDL_UP=0
-HW_PORTS=$(networksetup -listallhardwareports 2>/dev/null || true)
-WIFI_IF=$(awk -F ': ' '/^Hardware Port: (Wi-Fi|AirPort)$/ {getline; print $2; exit}' <<< "$HW_PORTS")
 if [ -n "$ACTIVE_IF" ]; then
   echo "--- $ACTIVE_IF ---"
   ACTIVE_INFO=$(ifconfig "$ACTIVE_IF" 2>/dev/null | awk '/inet |media:|status:/')
@@ -149,12 +262,12 @@ if [ -n "$WIFI_IF" ] && [ "$ACTIVE_IF" = "$WIFI_IF" ]; then
 fi
 
 if [ -n "$WIFI_IF" ]; then
-  WIFI_STATUS=$(ifconfig "$WIFI_IF" 2>/dev/null | awk '/inet |media:|status:/')
   if [ "$WIFI_IF" != "$ACTIVE_IF" ]; then
     printf '%s\n' "--- $WIFI_IF ---" "$WIFI_STATUS"
   fi
-  if grep -q "status: active" <<< "$WIFI_STATUS"; then
-    AIRPORT_FULL=$(system_profiler SPAirPortDataType 2>/dev/null || true)
+  if [ -n "$PID_AIRPORT" ]; then
+    wait "$PID_AIRPORT" 2>/dev/null || true
+    AIRPORT_FULL=$(cat "$DAG_DIR/airport.txt" 2>/dev/null || true)
     WIFI_INFO=$(awk '/Current Network Information:/{flag=1; print; next} /Other Local Wi-Fi Networks:/{if(flag) exit} flag{print}' <<< "$AIRPORT_FULL")
     if [ -n "$WIFI_INFO" ]; then
       printf '%s\n' "$WIFI_INFO"
@@ -188,66 +301,49 @@ if [ -n "$WIFI_IF" ]; then
   fi
 fi
 
-if ifconfig awdl0 2>/dev/null | head -n 1 | grep -qE "<[^>]*UP"; then
+# 等待所有并发 DAG 探测完成
+for pid in "${DAG_PIDS[@]-}"; do
+  [ -n "$pid" ] && wait "$pid" 2>/dev/null || true
+done
+
+if grep -qE "<[^>]*UP" "$DAG_DIR/awdl.out" 2>/dev/null; then
   AWDL_UP=1
 fi
 
-echo
-echo "=== 3. 分段 Ping（空闲基线与三路对照） ==="
-LAST_LOSS="100"
-LAST_AVG="0"
-LAST_MAX="0"
-LAST_STD="0"
-run_ping() {
-  local label="$1"
-  local target="$2"
-  local count="${3:-$PING_COUNT}"
-  local probe_if output stats_line rtt_vals
-  probe_if=$(route -n get -inet "$target" 2>/dev/null | route_field interface)
-  echo "--- $label ($target)，出口接口 ${probe_if:-未知} ---"
-  case "$probe_if" in
-    utun*|tun*|ppp*|ipsec*) echo "探测经过隧道，请结合 VPN/代理路径解读。" ;;
-  esac
-  output=$(ping -n -i 0.2 -c "$count" -W 1000 -t "$PING_TIMEOUT" "$target" 2>&1)
-  printf '%s\n' "$output" | tail -n 3
-  stats_line=$(grep "packet loss" <<< "$output" | head -n 1 || true)
-  LAST_LOSS=$(awk -F', ' '{for(i=1;i<=NF;i++) if($i ~ /packet loss/){gsub(/[^0-9.]/,"",$i); print $i; exit}}' <<< "$stats_line")
-  [ -z "$LAST_LOSS" ] && LAST_LOSS="100"
-  rtt_vals=$(awk -F'= ' '/round-trip|rtt/ {split($2,a,"/"); print a[2], a[3], a[4]}' <<< "$output" | head -n 1 || true)
-  LAST_AVG=$(awk '{print $1}' <<< "$rtt_vals")
-  LAST_MAX=$(awk '{print $2}' <<< "$rtt_vals")
-  LAST_STD=$(awk '{print $3}' <<< "$rtt_vals")
-  [ -z "$LAST_AVG" ] && LAST_AVG="0"
-  [ -z "$LAST_MAX" ] && LAST_MAX="0"
-  [ -z "$LAST_STD" ] && LAST_STD="0"
+read_ping_meta() {
+  local id="$1"
+  local meta
+  meta=$(cat "$DAG_DIR/ping_${id}.meta" 2>/dev/null || echo "100 0 0 0")
+  LAST_LOSS=$(awk '{print $1}' <<< "$meta")
+  LAST_AVG=$(awk '{print $2}' <<< "$meta")
+  LAST_MAX=$(awk '{print $3}' <<< "$meta")
+  LAST_STD=$(awk '{print $4}' <<< "$meta")
 }
 
+echo
+echo "=== 3. 分段 Ping（空闲基线与三路对照） ==="
 GW_LOSS=""
 GW_AVG="0"
 GW_MAX="0"
 GW_STD="0"
-CONTRAST_COUNT=$( [ "$QUICK" = 1 ] && echo 3 || echo 5 )
-[ -n "$CHILD_IP" ] && run_ping "Mesh 子节点" "$CHILD_IP" "$PING_COUNT"
-[ -n "$NAS_IP" ] && run_ping "局域网 NAS" "$NAS_IP" "$PING_COUNT"
+[ -n "$CHILD_IP" ] && cat "$DAG_DIR/ping_child.txt" 2>/dev/null || true
+[ -n "$NAS_IP" ]   && cat "$DAG_DIR/ping_nas.txt" 2>/dev/null || true
 if [ -n "$MAIN_GW" ]; then
-  run_ping "主路由或默认网关" "$MAIN_GW" "$PING_COUNT"
-  GW_LOSS="$LAST_LOSS"
-  GW_AVG="$LAST_AVG"
-  GW_MAX="$LAST_MAX"
-  GW_STD="$LAST_STD"
+  cat "$DAG_DIR/ping_gw.txt" 2>/dev/null || true
+  read_ping_meta "gw"
+  GW_LOSS="$LAST_LOSS"; GW_AVG="$LAST_AVG"; GW_MAX="$LAST_MAX"; GW_STD="$LAST_STD"
 fi
-run_ping "公网探测 1：AliDNS (国内基线)" "223.5.5.5" "$PING_COUNT"
-PUB_LOSS="$LAST_LOSS"
-PUB_AVG="$LAST_AVG"
-PUB_STD="$LAST_STD"
+cat "$DAG_DIR/ping_pub.txt" 2>/dev/null || true
+read_ping_meta "pub"
+PUB_LOSS="$LAST_LOSS"; PUB_AVG="$LAST_AVG"; PUB_STD="$LAST_STD"
 
-run_ping "公网探测 2：DNSPod (跨网对照)" "119.29.29.29" "$CONTRAST_COUNT"
-PUB2_LOSS="$LAST_LOSS"
-PUB2_AVG="$LAST_AVG"
+cat "$DAG_DIR/ping_pub2.txt" 2>/dev/null || true
+read_ping_meta "pub2"
+PUB2_LOSS="$LAST_LOSS"; PUB2_AVG="$LAST_AVG"
 
-run_ping "公网探测 3：Cloudflare (国际出口对照)" "1.1.1.1" "$CONTRAST_COUNT"
-INTL_LOSS="$LAST_LOSS"
-INTL_AVG="$LAST_AVG"
+cat "$DAG_DIR/ping_intl.txt" 2>/dev/null || true
+read_ping_meta "intl"
+INTL_LOSS="$LAST_LOSS"; INTL_AVG="$LAST_AVG"
 
 CROSS_NET_WARN=0
 INTL_CONGEST_WARN=0
@@ -318,7 +414,7 @@ DNS_FLAG="OK"
 DNS_SUMMARY="未获取"
 SYS_DNS_MS=""
 ALI_DNS_MS=""
-SCUTIL_DNS_SUM=$(scutil --dns 2>/dev/null | awk '/^resolver #1/{f=1} f{print; if(/^[[:space:]]*$/) exit}' | grep -E "resolver #1|nameserver\[|flags|reach" || true)
+SCUTIL_DNS_SUM=$(cat "$DAG_DIR/scutil_dns.txt" 2>/dev/null || true)
 if [ -n "$SCUTIL_DNS_SUM" ]; then
   while IFS= read -r line; do
     if [[ "$line" =~ nameserver\[[0-9]+\][[:space:]]*:[[:space:]]*([0-9a-fA-F:]+) ]] && [[ "${BASH_REMATCH[1]}" == *:* ]]; then
@@ -333,10 +429,10 @@ if [ -n "$SCUTIL_DNS_SUM" ]; then
 fi
 
 if command -v dig >/dev/null 2>&1; then
-  SYS_DIG=$(dig +tries=1 +time=2 +stats www.baidu.com 2>/dev/null || true)
+  SYS_DIG=$(cat "$DAG_DIR/dig_sys.txt" 2>/dev/null || true)
   SYS_DNS_MS=$(awk '/Query time:/ {print $4; exit}' <<< "$SYS_DIG")
   SYS_DNS_SRV=$(awk '/SERVER:/ {print $3; exit}' <<< "$SYS_DIG")
-  ALI_DIG=$(dig @223.5.5.5 +tries=1 +time=2 +stats www.baidu.com 2>/dev/null || true)
+  ALI_DIG=$(cat "$DAG_DIR/dig_ali.txt" 2>/dev/null || true)
   ALI_DNS_MS=$(awk '/Query time:/ {print $4; exit}' <<< "$ALI_DIG")
   echo "系统默认 DNS 解析耗时：${SYS_DNS_MS:-超时/失败} ms (${SYS_DNS_SRV:-未知})｜223.5.5.5 直连：${ALI_DNS_MS:-超时/失败} ms"
   if [ -z "$SYS_DNS_MS" ] && [ -n "$ALI_DNS_MS" ]; then
@@ -376,19 +472,19 @@ fi
 
 echo
 echo "=== 5. 系统代理、隐形网络扩展与绕过配置 ==="
-scutil --proxy 2>/dev/null | grep -E "HTTPEnable|HTTPPort|HTTPSEnable|HTTPSPort|SOCKSEnable|SOCKSPort|ProxyAutoConfigEnable|ExceptionsList|^[[:space:]]+[0-9]+ :" || true
-PUBLIC_PROBE_IF=$(route -n get -inet 223.5.5.5 2>/dev/null | route_field interface || true)
+cat "$DAG_DIR/proxy.txt" 2>/dev/null || true
+PUBLIC_PROBE_IF=$(cat "$DAG_DIR/pub_if.txt" 2>/dev/null || true)
 PROXY_WARN=0
 NETEXT_ACTIVE=0
-if scutil --proxy 2>/dev/null | grep -Eq "(HTTPEnable|HTTPSEnable|SOCKSEnable|ProxyAutoConfigEnable) : 1"; then
+if grep -Eq "(HTTPEnable|HTTPSEnable|HTTPEnable|SOCKSEnable|ProxyAutoConfigEnable) : 1" "$DAG_DIR/proxy.txt" 2>/dev/null; then
   PROXY_WARN=1
 fi
 case "$PUBLIC_PROBE_IF" in
   utun*|tun*|ppp*|ipsec*) PROXY_WARN=1 ;;
 esac
 
-NETEXT_LINES=$(systemextensionsctl list 2>/dev/null | grep -i "activated enabled" || true)
-NC_LINES=$(scutil --nc list 2>/dev/null | grep -i "(Connected)" || true)
+NETEXT_LINES=$(cat "$DAG_DIR/netext.txt" 2>/dev/null || true)
+NC_LINES=$(cat "$DAG_DIR/nc.txt" 2>/dev/null || true)
 if [ -n "$NETEXT_LINES" ]; then
   NETEXT_ACTIVE=1
   echo "--- 已激活网络扩展 (透明代理/安全滤网可能绕过系统代理设置生效) ---"
@@ -401,8 +497,7 @@ if [ -n "$NC_LINES" ]; then
 fi
 
 echo
-echo "=== 6. 本机后台流量与网卡错误帧快照（1 秒采样） ==="
-STAT_IF="${ACTIVE_IF:-$WIFI_IF}"
+echo "=== 6. 本机后台流量与网卡错误帧快照（1 秒并发采样） ==="
 BG_TX_HIGH=0
 NIC_ERR_WARN=0
 BG_RX_MBPS="0.00"
@@ -412,12 +507,8 @@ DOERRS=0
 IERRS_TOTAL=0
 OERRS_TOTAL=0
 if [ -n "$STAT_IF" ]; then
-  read_if_stats() {
-    netstat -ibn 2>/dev/null | awk -v iface="$1" '$1 == iface && $3 ~ /<Link/ {print $(NF-5), $(NF-4), $(NF-2), $(NF-1); exit}'
-  }
-  S1=$(read_if_stats "$STAT_IF")
-  sleep 1
-  S2=$(read_if_stats "$STAT_IF")
+  S1=$(sed -n '1p' "$DAG_DIR/bg.out" 2>/dev/null || true)
+  S2=$(sed -n '2p' "$DAG_DIR/bg.out" 2>/dev/null || true)
   if [ -n "$S1" ] && [ -n "$S2" ]; then
     IERR1=$(awk '{print $1}' <<< "$S1")
     RX1=$(awk '{print $2}' <<< "$S1")
@@ -456,18 +547,16 @@ fi
 
 echo
 echo "=== 7. 公网 IPv6 真通探测（后缀已脱敏） ==="
-CHECK_IF="${ACTIVE_IF:-$WIFI_IF}"
 IPV6_STATUS="NONE"
 IPV6_BLACKHOLE=0
 if [ -n "$CHECK_IF" ]; then
-  IPV6_LIST=$(ifconfig "$CHECK_IF" 2>/dev/null | awk '/inet6 / && $2 !~ /^fe80:/ && $2 !~ /^fd/ && $2 !~ /^fc/ {print $2}')
   if [ -n "$IPV6_LIST" ]; then
     while IFS= read -r addr; do
       [ -z "$addr" ] && continue
       echo "已检测到公网 IPv6：$(mask_ipv6 "$addr")"
     done <<< "$IPV6_LIST"
-    if command -v ping6 >/dev/null 2>&1; then
-      V6_OUT=$(run_ping6_bounded 3 ping6 -n -c 3 -i 0.3 2400:3200::1 || true)
+    if [ -f "$DAG_DIR/v6.out" ]; then
+      V6_OUT=$(cat "$DAG_DIR/v6.out" 2>/dev/null || true)
       V6_RX=$(awk -F', ' '/packets received/ {for(i=1;i<=NF;i++) if($i ~ /received/){gsub(/[^0-9]/,"",$i); print $i; exit}}' <<< "$V6_OUT")
       [ -z "$V6_RX" ] && V6_RX=0
       if [ "$V6_RX" -gt 0 ]; then
@@ -485,14 +574,14 @@ if [ -n "$CHECK_IF" ]; then
 fi
 
 echo
-echo "=== 8. MTU 黑洞探测 & 前 4 跳 Traceroute ==="
+echo "=== 8. MTU 黑洞探测 & 前 4 跳并发路径探测 (替代串行 traceroute) ==="
 MTU_BLACKHOLE=0
 MTU_STATUS="OK"
-MTU_OUT=$(ping -D -s 1464 -c 2 -W 1000 -t 3 223.5.5.5 2>&1 || true)
+MTU_OUT=$(cat "$DAG_DIR/mtu1464.out" 2>/dev/null || true)
 if grep -qE "0\.0% packet loss|50\.0% packet loss" <<< "$MTU_OUT" && ! grep -q "Message too long" <<< "$MTU_OUT"; then
   echo "🟢 MTU 探测正常 (DF 1464B + 28B = 1492B 直达 223.5.5.5)。"
 elif [ "$PUB_LOSS" != "100" ]; then
-  MTU_1400=$(ping -D -s 1400 -c 2 -W 1000 -t 3 223.5.5.5 2>&1 || true)
+  MTU_1400=$(cat "$DAG_DIR/mtu1400.out" 2>/dev/null || true)
   if grep -qE "0\.0% packet loss|50\.0% packet loss" <<< "$MTU_1400"; then
     MTU_BLACKHOLE=1
     MTU_STATUS="BLACKHOLE"
@@ -508,48 +597,44 @@ fi
 
 NAT_STATE="UNKNOWN"
 CGNAT_SEEN=0
-if command -v traceroute >/dev/null 2>&1; then
-  TR_OUT=$(traceroute -n -m 4 -q 1 -w 1 223.5.5.5 2>&1 || true)
-  RFC1918_HOPS=0
-  NON_PRIV_HOPS=0
-  SEEN_IPS=""
-  while IFS= read -r line; do
-    if [[ "$line" =~ ^[[:space:]]*([0-9]+)[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)(.*)$ ]]; then
-      hop="${BASH_REMATCH[1]}"
-      ip="${BASH_REMATCH[2]}"
-      rest="${BASH_REMATCH[3]}"
-      if awk -v ip="$ip" 'BEGIN{split(ip,o,"."); if(o[1]==10 || (o[1]==192 && o[2]==168) || (o[1]==172 && o[2]>=16 && o[2]<=31)) exit 0; exit 1}'; then
-        if ! grep -qF "[$ip]" <<< "$SEEN_IPS"; then
-          SEEN_IPS="${SEEN_IPS}[$ip]"
-          RFC1918_HOPS=$((RFC1918_HOPS + 1))
-        fi
-        echo "  跳 $hop: $ip (内网)$rest"
-      elif awk -v ip="$ip" 'BEGIN{split(ip,o,"."); if(o[1]==100 && o[2]>=64 && o[2]<=127) exit 0; exit 1}'; then
-        CGNAT_SEEN=1
-        NON_PRIV_HOPS=$((NON_PRIV_HOPS + 1))
-        echo "  跳 $hop: $ip (运营商 CGNAT)$rest"
-      else
-        NON_PRIV_HOPS=$((NON_PRIV_HOPS + 1))
-        masked_ip=$(awk -F'.' '{print $1"."$2"."$3".xxx"}' <<< "$ip")
-        echo "  跳 $hop: $masked_ip (公网)$rest"
+RFC1918_HOPS=0
+NON_PRIV_HOPS=0
+SEEN_IPS=""
+for ttl in 1 2 3 4; do
+  line=$(grep -m 1 -E "Time to live exceeded|bytes from" "$DAG_DIR/ttl_${ttl}.out" 2>/dev/null || true)
+  if [[ "$line" =~ from[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+): ]]; then
+    ip="${BASH_REMATCH[1]}"
+    if awk -v ip="$ip" 'BEGIN{split(ip,o,"."); if(o[1]==10 || (o[1]==192 && o[2]==168) || (o[1]==172 && o[2]>=16 && o[2]<=31)) exit 0; exit 1}'; then
+      if ! grep -qF "[$ip]" <<< "$SEEN_IPS"; then
+        SEEN_IPS="${SEEN_IPS}[$ip]"
+        RFC1918_HOPS=$((RFC1918_HOPS + 1))
       fi
-    elif [[ "$line" =~ ^[[:space:]]*([0-9]+)[[:space:]]+\* ]]; then
-      echo "  $line"
+      echo "  跳 $ttl: $ip (内网)"
+    elif awk -v ip="$ip" 'BEGIN{split(ip,o,"."); if(o[1]==100 && o[2]>=64 && o[2]<=127) exit 0; exit 1}'; then
+      CGNAT_SEEN=1
+      NON_PRIV_HOPS=$((NON_PRIV_HOPS + 1))
+      echo "  跳 $ttl: $ip (运营商 CGNAT)"
+    else
+      NON_PRIV_HOPS=$((NON_PRIV_HOPS + 1))
+      masked_ip=$(awk -F'.' '{print $1"."$2"."$3".xxx"}' <<< "$ip")
+      echo "  跳 $ttl: $masked_ip (公网)"
     fi
-  done <<< "$TR_OUT"
-
-  if [ "$RFC1918_HOPS" -ge 2 ]; then
-    NAT_STATE="DOUBLE_NAT"
-    echo "⚠️ 前 4 跳出现 ${RFC1918_HOPS} 个不同私网地址：疑似双层 NAT（光猫大概率仍为路由模式、未改桥接，请勿直接改主路由 PPPoE）。"
-  elif [ "$RFC1918_HOPS" -eq 1 ] && [ "$NON_PRIV_HOPS" -ge 1 ]; then
-    NAT_STATE="SINGLE_NAT"
-    echo "🟢 NAT 层级清晰（1 层私网直出）：主路由直接拨号或光猫已桥接。"
-  elif [ "$RFC1918_HOPS" -eq 0 ] && [ "$NON_PRIV_HOPS" -eq 0 ]; then
-    NAT_STATE="HIDDEN"
-    echo "ℹ️ 前 4 跳 ICMP 超时未回显（常见于开启了代理 TUN 或路由器禁响应 TTL 超时）。"
+  else
+    echo "  跳 $ttl: *"
   fi
-  [ "$CGNAT_SEEN" = 1 ] && echo "ℹ️ 检测到运营商 CGNAT (100.64.x.x)，若联机/NAS 外网直连受限属运营商大内网属性。"
+done
+
+if [ "$RFC1918_HOPS" -ge 2 ]; then
+  NAT_STATE="DOUBLE_NAT"
+  echo "⚠️ 前 4 跳出现 ${RFC1918_HOPS} 个不同私网地址：疑似双层 NAT（光猫大概率仍为路由模式、未改桥接，请勿直接改主路由 PPPoE）。"
+elif [ "$RFC1918_HOPS" -eq 1 ] && [ "$NON_PRIV_HOPS" -ge 1 ]; then
+  NAT_STATE="SINGLE_NAT"
+  echo "🟢 NAT 层级清晰（1 层私网直出）：主路由直接拨号或光猫已桥接。"
+elif [ "$RFC1918_HOPS" -eq 0 ] && [ "$NON_PRIV_HOPS" -eq 0 ]; then
+  NAT_STATE="HIDDEN"
+  echo "ℹ️ 前 4 跳 ICMP 超时未回显（常见于开启了代理 TUN 或路由器禁响应 TTL 超时）。"
 fi
+[ "$CGNAT_SEEN" = 1 ] && echo "ℹ️ 检测到运营商 CGNAT (100.64.x.x)，若联机/NAS 外网直连受限属运营商大内网属性。"
 
 echo
 echo "=== 9. 吞吐与负载响应 (Bufferbloat) ==="

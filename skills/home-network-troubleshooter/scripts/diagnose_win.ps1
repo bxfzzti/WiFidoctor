@@ -118,9 +118,15 @@ if ($activeIfAlias) {
     }
 }
 
+$st1 = $null
+$bgSw = [System.Diagnostics.Stopwatch]::StartNew()
+if ($activeIfAlias) {
+    $st1 = Get-NetAdapterStatistics -Name $activeIfAlias 2>$null
+}
+
 Write-Host ""
 Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host " 3. Segmented Ping & 3-Way Contrast" -ForegroundColor Cyan
+Write-Host " 3. Segmented Ping & 3-Way Contrast (Parallel)" -ForegroundColor Cyan
 Write-Host "==========================================" -ForegroundColor Cyan
 
 $worstStatus = "OK"
@@ -136,33 +142,63 @@ $script:pub2LossPct = 100.0
 $script:intlAvgMs = 0.0
 $script:intlLossPct = 100.0
 
-function Invoke-SegmentedPing {
-    param(
-        [string]$Label,
-        [string]$Target,
-        [double]$WarnAvg,
-        [double]$WarnStd,
-        [string]$Role = "other",
-        [int]$CountOverride = 0
-    )
-    $cnt = if ($CountOverride -gt 0) { $CountOverride } else { $pingCount }
-    Write-Host "--- $Label ($Target) ---"
-    $pinger = New-Object System.Net.NetworkInformation.Ping
-    $rtts = @()
-    $lost = 0
-    for ($i = 0; $i -lt $cnt; $i++) {
-        try {
-            $reply = $pinger.Send($Target, 1500)
-            if ($reply.Status -eq "Success") {
-                $rtts += [double]$reply.RoundtripTime
-            } else {
-                $lost++
-            }
-        } catch {
-            $lost++
+$pingTargets = @()
+if (-not [string]::IsNullOrWhiteSpace($ChildIP)) { $pingTargets += @{ Label="Segment 1A: Child Router"; Target=$ChildIP; WarnAvg=3; WarnStd=1.5; Role="other"; Count=$pingCount } }
+if (-not [string]::IsNullOrWhiteSpace($NasIP))   { $pingTargets += @{ Label="Segment 1B: Local NAS"; Target=$NasIP; WarnAvg=3; WarnStd=1.5; Role="other"; Count=$pingCount } }
+if (-not [string]::IsNullOrWhiteSpace($MainGW))  { $pingTargets += @{ Label="Segment 2: Main Router / Gateway"; Target=$MainGW; WarnAvg=5; WarnStd=2.5; Role="gw"; Count=$pingCount } }
+$pingTargets += @{ Label="Segment 3A: AliDNS (Domestic Baseline)"; Target="223.5.5.5"; WarnAvg=35; WarnStd=10; Role="pub"; Count=$pingCount }
+$pingTargets += @{ Label="Segment 3B: DNSPod (Cross-Carrier Contrast)"; Target="119.29.29.29"; WarnAvg=60; WarnStd=15; Role="pub2"; Count=$contrastCount }
+$pingTargets += @{ Label="Segment 3C: Cloudflare (International Contrast)"; Target="1.1.1.1"; WarnAvg=150; WarnStd=30; Role="intl"; Count=$contrastCount }
+
+$pingResults = @{}
+foreach ($pt in $pingTargets) {
+    $pingResults[$pt.Role + ":" + $pt.Target] = @{ Rtts = [System.Collections.Generic.List[double]]::new(); Lost = 0; Spec = $pt }
+}
+$maxRounds = ($pingTargets | ForEach-Object { $_.Count } | Measure-Object -Maximum).Maximum
+for ($round = 0; $round -lt $maxRounds; $round++) {
+    $roundJobs = @()
+    foreach ($pt in $pingTargets) {
+        if ($round -lt $pt.Count) {
+            $pObj = New-Object System.Net.NetworkInformation.Ping
+            $tmo = if ($Quick -and $pt.Role -in @("pub2","intl")) { 800 } else { 1500 }
+            $roundJobs += @{ Key = ($pt.Role + ":" + $pt.Target); PingObj = $pObj; Task = $pObj.SendPingAsync($pt.Target, $tmo) }
         }
-        Start-Sleep -Milliseconds 150
     }
+    if ($roundJobs.Count -gt 0) {
+        try {
+            $tasks = [System.Threading.Tasks.Task[]]@($roundJobs | ForEach-Object { $_.Task })
+            [System.Threading.Tasks.Task]::WaitAll($tasks)
+        } catch {}
+        foreach ($job in $roundJobs) {
+            $entry = $pingResults[$job.Key]
+            try {
+                if ($job.Task.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion -and $job.Task.Result.Status -eq "Success") {
+                    $entry.Rtts.Add([double]$job.Task.Result.RoundtripTime)
+                } else {
+                    $entry.Lost++
+                }
+            } catch {
+                $entry.Lost++
+            } finally {
+                try { $job.PingObj.Dispose() } catch {}
+            }
+        }
+    }
+    if ($round + 1 -lt $maxRounds) { Start-Sleep -Milliseconds 150 }
+}
+
+foreach ($pt in $pingTargets) {
+    $key = $pt.Role + ":" + $pt.Target
+    $entry = $pingResults[$key]
+    $cnt = $pt.Count
+    $rtts = $entry.Rtts
+    $lost = $entry.Lost
+    $Role = $pt.Role
+    $Target = $pt.Target
+    $WarnAvg = $pt.WarnAvg
+    $WarnStd = $pt.WarnStd
+
+    Write-Host "--- $($pt.Label) ($Target) ---"
     $lossPct = [math]::Round(($lost / [double]$cnt) * 100, 1)
     if ($rtts.Count -eq 0) {
         Write-Host "  [FAIL] Ping unreachable ($Target), 100% packet loss." -ForegroundColor Red
@@ -170,7 +206,7 @@ function Invoke-SegmentedPing {
         if ($Role -eq "pub") { $script:pubPingStatus = "RED"; $script:pubLossPct = 100.0; $script:worstStatus = "FAIL" }
         if ($Role -eq "pub2") { $script:pub2LossPct = 100.0 }
         if ($Role -eq "intl") { $script:intlLossPct = 100.0 }
-        return
+        continue
     }
     $avg = [math]::Round(($rtts | Measure-Object -Average).Average, 2)
     $min = [math]::Round(($rtts | Measure-Object -Minimum).Minimum, 2)
@@ -200,13 +236,6 @@ function Invoke-SegmentedPing {
     if ($Role -eq "gw") { $script:gwPingStatus = $segState }
     if ($Role -eq "pub") { $script:pubPingStatus = $segState }
 }
-
-if (-not [string]::IsNullOrWhiteSpace($ChildIP)) { Invoke-SegmentedPing "Segment 1A: Child Router" $ChildIP 3 1.5 "other" }
-if (-not [string]::IsNullOrWhiteSpace($NasIP))   { Invoke-SegmentedPing "Segment 1B: Local NAS" $NasIP 3 1.5 "other" }
-if (-not [string]::IsNullOrWhiteSpace($MainGW))  { Invoke-SegmentedPing "Segment 2: Main Router / Gateway" $MainGW 5 2.5 "gw" }
-Invoke-SegmentedPing "Segment 3A: AliDNS (Domestic Baseline)" "223.5.5.5" 35 10 "pub"
-Invoke-SegmentedPing "Segment 3B: DNSPod (Cross-Carrier Contrast)" "119.29.29.29" 60 15 "pub2" $contrastCount
-Invoke-SegmentedPing "Segment 3C: Cloudflare (International Contrast)" "1.1.1.1" 150 30 "intl" $contrastCount
 
 $crossNetWarn = ($script:pubLossPct -lt 5 -and $script:pubAvgMs -lt 50 -and ($script:pub2LossPct -ge 10 -or $script:pub2AvgMs -ge 100))
 $intlCongestWarn = ($script:pubLossPct -lt 5 -and $script:pubAvgMs -lt 50 -and ($script:intlLossPct -ge 10 -or $script:intlAvgMs -ge 180))
@@ -358,15 +387,16 @@ $inErrTotal = 0
 $outErrTotal = 0
 $dInErr = 0
 $dOutErr = 0
-if ($activeIfAlias) {
-    $st1 = Get-NetAdapterStatistics -Name $activeIfAlias 2>$null
-    Start-Sleep -Seconds 1
+if ($activeIfAlias -and $st1) {
+    $remainMs = [math]::Max(0, 1000 - [int]$bgSw.ElapsedMilliseconds)
+    if ($remainMs -gt 0) { Start-Sleep -Milliseconds $remainMs }
     $st2 = Get-NetAdapterStatistics -Name $activeIfAlias 2>$null
+    $elapsedSec = [math]::Max(0.25, $bgSw.Elapsed.TotalSeconds)
     if ($st1 -and $st2) {
         $dRx = [math]::Max(0, [double]($st2.ReceivedBytes - $st1.ReceivedBytes))
         $dTx = [math]::Max(0, [double]($st2.SentBytes - $st1.SentBytes))
-        $bgRxMbps = [math]::Round(($dRx * 8.0) / 1000000.0, 2)
-        $bgTxMbps = [math]::Round(($dTx * 8.0) / 1000000.0, 2)
+        $bgRxMbps = [math]::Round(($dRx * 8.0) / ($elapsedSec * 1000000.0), 2)
+        $bgTxMbps = [math]::Round(($dTx * 8.0) / ($elapsedSec * 1000000.0), 2)
         $inErrTotal = $st2.InboundPacketErrors
         $outErrTotal = $st2.OutboundPacketErrors
         $dInErr = [math]::Max(0, ($st2.InboundPacketErrors - $st1.InboundPacketErrors))
@@ -391,63 +421,95 @@ Write-Host "==========================================" -ForegroundColor Cyan
 
 $ipv6Status = "NONE"
 $ipv6Blackhole = $false
+$v6List = @()
 if ($activeIfIndex) {
-    $v6List = Get-NetIPAddress -InterfaceIndex $activeIfIndex -AddressFamily IPv6 | Where-Object {
+    $v6List = @(Get-NetIPAddress -InterfaceIndex $activeIfIndex -AddressFamily IPv6 | Where-Object {
         $_.IPAddress -notmatch "^fe80:" -and $_.IPAddress -notmatch "^fd" -and $_.IPAddress -notmatch "^fc"
+    })
+}
+
+# Launch IPv6 + MTU (1464/1400) + 4-hop parallel TTL probes simultaneously
+$p6Jobs = @()
+if ($v6List.Count -gt 0) {
+    foreach ($v6 in $v6List) {
+        $parts = $v6.IPAddress.Split(":")
+        $prefix = ($parts[0..([math]::Min(3, $parts.Length - 1))] -join ":")
+        Write-Host "Global IPv6      : ${prefix}:xxxx:xxxx:xxxx:xxxx (masked)"
     }
-    if ($v6List) {
-        foreach ($v6 in $v6List) {
-            $parts = $v6.IPAddress.Split(":")
-            $prefix = ($parts[0..([math]::Min(3, $parts.Length - 1))] -join ":")
-            Write-Host "Global IPv6      : ${prefix}:xxxx:xxxx:xxxx:xxxx (masked)"
-        }
-        $v6Ping = New-Object System.Net.NetworkInformation.Ping
-        $v6Ok = 0
-        for ($i = 0; $i -lt 3; $i++) {
-            try {
-                $r6 = $v6Ping.Send("2400:3200::1", 1000)
-                if ($r6.Status -eq "Success") { $v6Ok++ }
-            } catch {}
-        }
-        if ($v6Ok -gt 0) {
-            $ipv6Status = "OK"
-            Write-Host "IPv6 Connectivity: [OK] 2400:3200::1 reachable ($v6Ok/3)" -ForegroundColor Green
-        } else {
-            $ipv6Status = "BLACKHOLE"
-            $ipv6Blackhole = $true
-            Write-Host "IPv6 Connectivity: [RED] IPv6 Blackhole! Global IPv6 exists but 2400:3200::1 unreachable." -ForegroundColor Red
-        }
+    for ($i = 0; $i -lt 3; $i++) {
+        $pObj = New-Object System.Net.NetworkInformation.Ping
+        $p6Jobs += @{ PingObj=$pObj; Task=$pObj.SendPingAsync("2400:3200::1", 1000) }
+    }
+} else {
+    Write-Host "Global IPv6      : None on primary interface"
+}
+
+$mtuJobs1464 = @()
+$mtuJobs1400 = @()
+if ($script:pubReachable) {
+    $mtuOpts = New-Object System.Net.NetworkInformation.PingOptions(128, $true)
+    $buf1464 = New-Object byte[] 1464
+    $buf1400 = New-Object byte[] 1400
+    for ($i = 0; $i -lt 2; $i++) {
+        $p1 = New-Object System.Net.NetworkInformation.Ping
+        $mtuJobs1464 += @{ PingObj=$p1; Task=$p1.SendPingAsync("223.5.5.5", 900, $buf1464, $mtuOpts) }
+        $p2 = New-Object System.Net.NetworkInformation.Ping
+        $mtuJobs1400 += @{ PingObj=$p2; Task=$p2.SendPingAsync("223.5.5.5", 900, $buf1400, $mtuOpts) }
+    }
+}
+
+$ttlBuf = New-Object byte[] 32
+$ttlJobs = @()
+for ($ttl = 1; $ttl -le 4; $ttl++) {
+    $pT = New-Object System.Net.NetworkInformation.Ping
+    $optsT = New-Object System.Net.NetworkInformation.PingOptions($ttl, $false)
+    $ttlJobs += @{ Ttl=$ttl; PingObj=$pT; Task=$pT.SendPingAsync("223.5.5.5", 900, $ttlBuf, $optsT) }
+}
+
+$allPhase6Tasks = @()
+foreach ($j in ($p6Jobs + $mtuJobs1464 + $mtuJobs1400 + $ttlJobs)) { $allPhase6Tasks += $j.Task }
+if ($allPhase6Tasks.Count -gt 0) {
+    try { [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]$allPhase6Tasks) } catch {}
+}
+
+if ($p6Jobs.Count -gt 0) {
+    $v6Ok = 0
+    foreach ($j in $p6Jobs) {
+        try { if ($j.Task.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion -and $j.Task.Result.Status -eq "Success") { $v6Ok++ } } catch {}
+        finally { try { $j.PingObj.Dispose() } catch {} }
+    }
+    if ($v6Ok -gt 0) {
+        $ipv6Status = "OK"
+        Write-Host "IPv6 Connectivity: [OK] 2400:3200::1 reachable ($v6Ok/3)" -ForegroundColor Green
     } else {
-        Write-Host "Global IPv6      : None on primary interface"
+        $ipv6Status = "BLACKHOLE"
+        $ipv6Blackhole = $true
+        Write-Host "IPv6 Connectivity: [RED] IPv6 Blackhole! Global IPv6 exists but 2400:3200::1 unreachable." -ForegroundColor Red
     }
 }
 
 $mtuStatus = "OK"
 $mtuBlackhole = $false
 if ($script:pubReachable) {
-    $mtuPinger = New-Object System.Net.NetworkInformation.Ping
-    $mtuOpts = New-Object System.Net.NetworkInformation.PingOptions(128, $true)
-    $buf1464 = New-Object byte[] 1464
-    $buf1400 = New-Object byte[] 1400
     $ok1464 = $false
     $ok1400 = $false
-    for ($i = 0; $i -lt 2; $i++) {
-        try { if (($mtuPinger.Send("223.5.5.5", 1000, $buf1464, $mtuOpts)).Status -eq "Success") { $ok1464 = $true } } catch {}
+    foreach ($j in $mtuJobs1464) {
+        try { if ($j.Task.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion -and $j.Task.Result.Status -eq "Success") { $ok1464 = $true } } catch {}
+        finally { try { $j.PingObj.Dispose() } catch {} }
+    }
+    foreach ($j in $mtuJobs1400) {
+        try { if ($j.Task.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion -and $j.Task.Result.Status -eq "Success") { $ok1400 = $true } } catch {}
+        finally { try { $j.PingObj.Dispose() } catch {} }
     }
     if ($ok1464) {
         Write-Host "MTU Probe        : [OK] DF 1464B + 28B = 1492B passed to 223.5.5.5" -ForegroundColor Green
+    } elseif ($ok1400) {
+        $mtuStatus = "BLACKHOLE"
+        $mtuBlackhole = $true
+        Write-Host "MTU Probe        : [RED] MTU Blackhole (DF 1464B failed, 1400B passed)!" -ForegroundColor Red
     } else {
-        for ($i = 0; $i -lt 2; $i++) {
-            try { if (($mtuPinger.Send("223.5.5.5", 1000, $buf1400, $mtuOpts)).Status -eq "Success") { $ok1400 = $true } } catch {}
-        }
-        if ($ok1400) {
-            $mtuStatus = "BLACKHOLE"
-            $mtuBlackhole = $true
-            Write-Host "MTU Probe        : [RED] MTU Blackhole (DF 1464B failed, 1400B passed)!" -ForegroundColor Red
-        } else {
-            $mtuStatus = "WARN"
-            Write-Host "MTU Probe        : [WARN] Large DF ICMP (1464B/1400B) dropped." -ForegroundColor Yellow
-        }
+        $mtuStatus = "WARN"
+        Write-Host "MTU Probe        : [WARN] Large DF ICMP (1464B/1400B) dropped." -ForegroundColor Yellow
     }
 }
 
@@ -455,41 +517,68 @@ $natState = "UNKNOWN"
 $rfc1918Hops = @()
 $cgnatSeen = $false
 $nonPrivHops = 0
-$trOut = tracert -d -h 4 -w 800 223.5.5.5 2>$null
-if ($trOut) {
-    Write-Host "--- First 4 Hops Traceroute (223.5.5.5) ---"
-    foreach ($line in $trOut) {
-        if ($line -match "^\s*(\d+)\s+.*\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b") {
-            $hopNum = $matches[1]
-            $ip = $matches[2]
-            $o = $ip.Split(".") | ForEach-Object { [int]$_ }
-            if ($o[0] -eq 10 -or ($o[0] -eq 192 -and $o[1] -eq 168) -or ($o[0] -eq 172 -and $o[1] -ge 16 -and $o[1] -le 31)) {
-                if ($rfc1918Hops -notcontains $ip) { $rfc1918Hops += $ip }
-                Write-Host "  Hop ${hopNum}: $ip (Private)"
-            } elseif ($o[0] -eq 100 -and $o[1] -ge 64 -and $o[1] -le 127) {
-                $cgnatSeen = $true
-                $nonPrivHops++
-                Write-Host "  Hop ${hopNum}: $ip (ISP CGNAT)"
-            } else {
-                $nonPrivHops++
-                Write-Host "  Hop ${hopNum}: $($o[0]).$($o[1]).$($o[2]).xxx (Public)"
+Write-Host "--- First 4 Hops Parallel Trace (223.5.5.5) ---"
+$hopFound = 0
+foreach ($j in $ttlJobs) {
+    $ip = $null
+    try {
+        if ($j.Task.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion -and $j.Task.Result.Address) {
+            $st = $j.Task.Result.Status.ToString()
+            if ($st -in @("TtlExpired", "Success")) {
+                $ip = $j.Task.Result.Address.ToString()
             }
-        } elseif ($line -match "^\s*(\d+)\s+\*\s+\*\s+\*") {
-            Write-Host "  $($line.Trim())"
+        }
+    } catch {} finally { try { $j.PingObj.Dispose() } catch {} }
+    if ($ip -and $ip -match "^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$") {
+        $hopFound++
+        $o = $ip.Split(".") | ForEach-Object { [int]$_ }
+        if ($o[0] -eq 10 -or ($o[0] -eq 192 -and $o[1] -eq 168) -or ($o[0] -eq 172 -and $o[1] -ge 16 -and $o[1] -le 31)) {
+            if ($rfc1918Hops -notcontains $ip) { $rfc1918Hops += $ip }
+            Write-Host "  Hop $($j.Ttl): $ip (Private)"
+        } elseif ($o[0] -eq 100 -and $o[1] -ge 64 -and $o[1] -le 127) {
+            $cgnatSeen = $true
+            $nonPrivHops++
+            Write-Host "  Hop $($j.Ttl): $ip (ISP CGNAT)"
+        } else {
+            $nonPrivHops++
+            Write-Host "  Hop $($j.Ttl): $($o[0]).$($o[1]).$($o[2]).xxx (Public)"
+        }
+    } else {
+        Write-Host "  Hop $($j.Ttl): *"
+    }
+}
+if ($hopFound -eq 0) {
+    $trOut = tracert -d -h 4 -w 800 223.5.5.5 2>$null
+    if ($trOut) {
+        foreach ($line in $trOut) {
+            if ($line -match "^\s*(\d+)\s+.*\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b") {
+                $hopNum = $matches[1]; $ip = $matches[2]
+                $o = $ip.Split(".") | ForEach-Object { [int]$_ }
+                if ($o[0] -eq 10 -or ($o[0] -eq 192 -and $o[1] -eq 168) -or ($o[0] -eq 172 -and $o[1] -ge 16 -and $o[1] -le 31)) {
+                    if ($rfc1918Hops -notcontains $ip) { $rfc1918Hops += $ip }
+                    Write-Host "  Hop ${hopNum}: $ip (Private)"
+                } elseif ($o[0] -eq 100 -and $o[1] -ge 64 -and $o[1] -le 127) {
+                    $cgnatSeen = $true; $nonPrivHops++
+                    Write-Host "  Hop ${hopNum}: $ip (ISP CGNAT)"
+                } else {
+                    $nonPrivHops++
+                    Write-Host "  Hop ${hopNum}: $($o[0]).$($o[1]).$($o[2]).xxx (Public)"
+                }
+            }
         }
     }
-    if ($rfc1918Hops.Count -ge 2) {
-        $natState = "DOUBLE_NAT"
-        Write-Host "  [WARN] Suspected Double NAT ($($rfc1918Hops.Count) private hops) — modem likely NOT bridged; do NOT switch router to PPPoE." -ForegroundColor Yellow
-    } elseif ($rfc1918Hops.Count -eq 1 -and $nonPrivHops -ge 1) {
-        $natState = "SINGLE_NAT"
-        Write-Host "  [OK] Single NAT path detected." -ForegroundColor Green
-    } else {
-        $natState = "HIDDEN"
-    }
-    if ($cgnatSeen) {
-        Write-Host "  [INFO] Carrier CGNAT (100.64.x.x) detected."
-    }
+}
+if ($rfc1918Hops.Count -ge 2) {
+    $natState = "DOUBLE_NAT"
+    Write-Host "  [WARN] Suspected Double NAT ($($rfc1918Hops.Count) private hops) — modem likely NOT bridged; do NOT switch router to PPPoE." -ForegroundColor Yellow
+} elseif ($rfc1918Hops.Count -eq 1 -and $nonPrivHops -ge 1) {
+    $natState = "SINGLE_NAT"
+    Write-Host "  [OK] Single NAT path detected." -ForegroundColor Green
+} else {
+    $natState = "HIDDEN"
+}
+if ($cgnatSeen) {
+    Write-Host "  [INFO] Carrier CGNAT (100.64.x.x) detected."
 }
 
 if ($Lan) {

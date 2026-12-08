@@ -1,4 +1,3 @@
-import { INSTALL_PS1, INSTALL_SCRIPT, MAC_SCRIPT, WIN_SCRIPT } from "./scripts.ts";
 import { SPEEDTEST_HTML } from "./ui.ts";
 
 const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
@@ -20,6 +19,66 @@ const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" 
   <path d="M24 66H44L54 44L68 86L79 58L86 66H104" stroke="url(#accent)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
   <circle cx="64" cy="24" r="4.5" fill="#30d158"/>
 </svg>`;
+
+const CACHEABLE_PATHS = new Set(["/", "/icon.svg", "/mac.sh", "/win.ps1", "/install.sh", "/install.ps1"]);
+const etagMemo = new Map<string, string>();
+
+/**
+ * Compute a deterministic strong ETag using dual FNV-1a 32-bit digests.
+ */
+export function computeEtag(content: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < content.length; i++) {
+    const ch = content.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `"wfd-${(h1 >>> 0).toString(16)}${(h2 >>> 0).toString(16)}"`;
+}
+
+function getCachedEtag(key: string, content: string): string {
+  let tag = etagMemo.get(key);
+  if (!tag) {
+    tag = computeEtag(content);
+    etagMemo.set(key, tag);
+  }
+  return tag;
+}
+
+function matchesIfNoneMatch(headerVal: string | null, etag: string | null): boolean {
+  if (!headerVal || !etag) return false;
+  const trimmed = headerVal.trim();
+  if (trimmed === "*") return true;
+  const normTarget = etag.replace(/^W\//, "");
+  return trimmed
+    .split(",")
+    .map((t) => t.trim().replace(/^W\//, ""))
+    .includes(normTarget);
+}
+
+function cachedTextResponse(
+  request: Request,
+  key: string,
+  body: string,
+  contentType: string,
+  cacheControl: string,
+  extraHeaders?: Record<string, string>,
+): Response {
+  const etag = getCachedEtag(key, body);
+  const headers: Record<string, string> = {
+    "Content-Type": contentType,
+    "Cache-Control": cacheControl,
+    ETag: etag,
+    ...extraHeaders,
+  };
+  if (matchesIfNoneMatch(request.headers.get("If-None-Match"), etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(request.method === "HEAD" ? null : body, { status: 200, headers });
+}
 
 /**
  * Mask the trailing segments of an IPv4 or IPv6 address for privacy-safe telemetry.
@@ -72,63 +131,35 @@ export async function handleRequest(request: Request): Promise<Response> {
   const isRead = request.method === "GET" || request.method === "HEAD";
 
   if (isRead && url.pathname === "/") {
-    return new Response(request.method === "HEAD" ? null : SPEEDTEST_HTML, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store, no-cache, must-revalidate",
-      },
-    });
+    return cachedTextResponse(
+      request,
+      "/",
+      SPEEDTEST_HTML,
+      "text/html; charset=utf-8",
+      "public, max-age=300, stale-while-revalidate=86400",
+      { Vary: "Accept-Encoding" },
+    );
   }
 
   if (isRead && url.pathname === "/icon.svg") {
-    return new Response(request.method === "HEAD" ? null : ICON_SVG, {
-      status: 200,
-      headers: {
-        "Content-Type": "image/svg+xml; charset=utf-8",
-        "Cache-Control": "public, max-age=86400",
-      },
-    });
+    return cachedTextResponse(request, "/icon.svg", ICON_SVG, "image/svg+xml; charset=utf-8", "public, max-age=86400");
   }
 
-  if (isRead && url.pathname === "/mac.sh") {
-    return new Response(request.method === "HEAD" ? null : MAC_SCRIPT, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store, no-cache, must-revalidate",
-      },
-    });
-  }
-
-  if (isRead && url.pathname === "/win.ps1") {
-    return new Response(request.method === "HEAD" ? null : WIN_SCRIPT, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store, no-cache, must-revalidate",
-      },
-    });
-  }
-
-  if (isRead && url.pathname === "/install.sh") {
-    return new Response(request.method === "HEAD" ? null : INSTALL_SCRIPT, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store, no-cache, must-revalidate",
-      },
-    });
-  }
-
-  if (isRead && url.pathname === "/install.ps1") {
-    return new Response(request.method === "HEAD" ? null : INSTALL_PS1, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store, no-cache, must-revalidate",
-      },
-    });
+  if (isRead && (url.pathname === "/mac.sh" || url.pathname === "/win.ps1" || url.pathname === "/install.sh" || url.pathname === "/install.ps1")) {
+    const scripts = await import("./scripts.ts");
+    const scriptMap: Record<string, string> = {
+      "/mac.sh": scripts.MAC_SCRIPT,
+      "/win.ps1": scripts.WIN_SCRIPT,
+      "/install.sh": scripts.INSTALL_SCRIPT,
+      "/install.ps1": scripts.INSTALL_PS1,
+    };
+    return cachedTextResponse(
+      request,
+      url.pathname,
+      scriptMap[url.pathname],
+      "text/plain; charset=utf-8",
+      "public, max-age=60, stale-while-revalidate=3600",
+    );
   }
 
   if (request.method === "GET" && url.pathname === "/api/meta") {
@@ -139,10 +170,31 @@ export async function handleRequest(request: Request): Promise<Response> {
 }
 
 export default {
-  async fetch(request: Request, _env: unknown, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, _env: unknown, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     try {
+      const canEdgeCache = request.method === "GET" && CACHEABLE_PATHS.has(url.pathname);
+      const edgeCache =
+        canEdgeCache && typeof caches !== "undefined" && "default" in caches
+          ? (caches as unknown as { default: Cache }).default
+          : null;
+      const cacheKey = edgeCache ? new Request(`${url.origin}${url.pathname}`, { method: "GET" }) : null;
+
+      if (edgeCache && cacheKey) {
+        const hit = await edgeCache.match(cacheKey);
+        if (hit) {
+          const hitEtag = hit.headers.get("ETag");
+          if (matchesIfNoneMatch(request.headers.get("If-None-Match"), hitEtag)) {
+            return new Response(null, { status: 304, headers: hit.headers });
+          }
+          return hit;
+        }
+      }
+
       const response = await handleRequest(request);
+      if (edgeCache && cacheKey && response.status === 200) {
+        ctx.waitUntil(edgeCache.put(cacheKey, response.clone()));
+      }
       console.log(
         JSON.stringify({
           message: "request handled",

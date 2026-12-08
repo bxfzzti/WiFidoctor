@@ -2200,22 +2200,53 @@ export const SPEEDTEST_HTML = `<!doctype html>
 
     async function runDownload() {
       const controller = new AbortController();
-      const totalMs = 2600;
-      const warmupMs = 400;
+      const totalMs = 2800;
+      const singleWarmupMs = 250;
+      const singleEndMs = 950;
+      const multiWarmupMs = 1250;
       const tStart = performance.now();
-      let warmupAt = null;
-      let countedBytes = 0;
+      let singleWarmupAt = null;
+      let singleEndAt = null;
+      let singleCountedBytes = 0;
+      let multiWarmupAt = null;
+      let multiCountedBytes = 0;
       let allBytes = 0;
+      let singleDone = false;
+      let singleDown = 0;
       let running = true;
       const samples = []; // { t, bytes }
       const loadedPings = [];
-
       const wave = [];
+      let loadPinger = null;
+
+      function recordBytes(len, now) {
+        allBytes += len;
+        if (!singleDone && now - tStart < singleEndMs) {
+          if (now - tStart >= singleWarmupMs) {
+            if (singleWarmupAt === null) singleWarmupAt = now;
+            singleCountedBytes += len;
+            singleEndAt = now;
+          }
+        } else if (now - tStart >= multiWarmupMs) {
+          if (multiWarmupAt === null) multiWarmupAt = now;
+          multiCountedBytes += len;
+        }
+      }
+
+      function finalizeSingle(now) {
+        if (singleDone) return;
+        singleDone = true;
+        if (singleCountedBytes > 0) {
+          const sec1 = Math.max(0.25, ((singleEndAt || now) - (singleWarmupAt || tStart + singleWarmupMs)) / 1000);
+          singleDown = +((singleCountedBytes * 8 * OVERHEAD) / (sec1 * 1e6)).toFixed(1);
+        }
+      }
+
       const uiTicker = setInterval(() => {
         if (!running) return;
         const now = performance.now();
         samples.push({ t: now, bytes: allBytes });
-        while (samples.length > 2 && now - samples[0].t > 1200) samples.shift();
+        while (samples.length > 2 && now - samples[0].t > 1000) samples.shift();
         if (samples.length >= 2) {
           const spanSec = Math.max(0.25, (now - samples[0].t) / 1000);
           const mbps = ((allBytes - samples[0].bytes) * 8 * OVERHEAD) / (spanSec * 1e6);
@@ -2224,16 +2255,6 @@ export const SPEEDTEST_HTML = `<!doctype html>
         }
         progFill.style.width = Math.min(68, 20 + Math.round(((now - tStart) / totalMs) * 48)) + "%";
       }, 120);
-
-      const loadPinger = setInterval(async () => {
-        if (!running) return;
-        try { loadedPings.push(await probePing()); } catch (_) {}
-      }, 320);
-
-      const killer = setTimeout(() => {
-        running = false;
-        controller.abort();
-      }, totalMs);
 
       async function worker(url) {
         while (running) {
@@ -2244,12 +2265,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
             while (running) {
               const { done, value } = await reader.read();
               if (done) break;
-              const now = performance.now();
-              allBytes += value.byteLength;
-              if (now - tStart >= warmupMs) {
-                if (warmupAt === null) warmupAt = now;
-                countedBytes += value.byteLength;
-              }
+              recordBytes(value.byteLength, performance.now());
             }
           } catch (_) {
             if (!running) break;
@@ -2258,75 +2274,80 @@ export const SPEEDTEST_HTML = `<!doctype html>
         }
       }
 
-      await Promise.all(DL_WORKERS.map((u) => worker(u)));
-      clearTimeout(killer);
-      clearInterval(loadPinger);
+      async function singleLeader() {
+        const candidates = [DL_WORKERS[0], DL_WORKERS[2], DL_WORKERS[6]];
+        for (const url of candidates) {
+          if (!running) break;
+          let gotData = false;
+          while (running) {
+            try {
+              const res = await fetch(url, { cache: "no-store", mode: "cors", signal: controller.signal });
+              if (!res.ok || !res.body) break;
+              const reader = res.body.getReader();
+              while (running) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                gotData = true;
+                recordBytes(value.byteLength, performance.now());
+              }
+            } catch (_) {
+              if (!running) break;
+              break;
+            }
+          }
+          if (gotData) break;
+        }
+      }
+
+      const singleTask = singleLeader();
+      const multiTask = new Promise((resolve) => {
+        const multiStarter = setTimeout(() => {
+          finalizeSingle(performance.now());
+          if (!running) { resolve(); return; }
+          gaugeSub.textContent = "[" + currentRoom + "] 2/3 正在拉满多线下载与负载延迟...";
+          loadPinger = setInterval(async () => {
+            if (!running) return;
+            try { loadedPings.push(await probePing()); } catch (_) {}
+          }, 300);
+          Promise.all(DL_WORKERS.slice(1).map((u) => worker(u))).then(resolve);
+        }, singleEndMs);
+        setTimeout(() => {
+          clearTimeout(multiStarter);
+          running = false;
+          finalizeSingle(performance.now());
+          controller.abort();
+          resolve();
+        }, totalMs);
+      });
+
+      await Promise.all([singleTask, multiTask]);
+      if (loadPinger) clearInterval(loadPinger);
       clearInterval(uiTicker);
 
-      if (countedBytes === 0 && allBytes > 0) {
-        countedBytes = allBytes;
-        warmupAt = tStart;
+      if (multiCountedBytes === 0 && allBytes > 0) {
+        multiCountedBytes = allBytes;
+        multiWarmupAt = tStart;
       }
-      const sec = Math.max(0.4, (performance.now() - (warmupAt || tStart + warmupMs)) / 1000);
+      const sec = Math.max(0.4, (performance.now() - (multiWarmupAt || tStart + multiWarmupMs)) / 1000);
       return {
-        mbps: +((countedBytes * 8 * OVERHEAD) / (sec * 1e6)).toFixed(1),
+        mbps: +((multiCountedBytes * 8 * OVERHEAD) / (sec * 1e6)).toFixed(1),
+        singleDown,
         loaded: calcStats(loadedPings),
         wave: wave,
       };
     }
 
-    async function runSingleDownload() {
-      const controller = new AbortController();
-      const totalMs = 1400;
-      const warmupMs = 250;
-      const tStart = performance.now();
-      let warmupAt = null;
-      let countedBytes = 0;
-      let allBytes = 0;
-      let running = true;
-
-      const killer = setTimeout(() => {
-        running = false;
-        controller.abort();
-      }, totalMs);
-
-      const candidates = [DL_WORKERS[0], DL_WORKERS[2], DL_WORKERS[6]];
-      for (const url of candidates) {
-        if (!running) break;
-        try {
-          const res = await fetch(url, { cache: "no-store", mode: "cors", signal: controller.signal });
-          if (!res.ok || !res.body) continue;
-          const reader = res.body.getReader();
-          while (running) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            const now = performance.now();
-            allBytes += value.byteLength;
-            if (now - tStart >= warmupMs) {
-              if (warmupAt === null) warmupAt = now;
-              countedBytes += value.byteLength;
-            }
-          }
-          if (allBytes > 0) break;
-        } catch (_) {
-          if (!running) break;
-        }
+    // Lazy-allocate 512 KB incompressible random blob only when upload starts (zero page-load overhead)
+    let cachedUpBlob = null;
+    function getUpBlob() {
+      if (cachedUpBlob) return cachedUpBlob;
+      const upRaw = new Uint8Array(512 * 1024);
+      for (let off = 0; off < upRaw.length; off += 65536) {
+        crypto.getRandomValues(upRaw.subarray(off, off + 65536));
       }
-      clearTimeout(killer);
-      if (countedBytes === 0 && allBytes > 0) {
-        countedBytes = allBytes;
-        warmupAt = tStart;
-      }
-      const sec = Math.max(0.3, (performance.now() - (warmupAt || tStart + warmupMs)) / 1000);
-      return +((countedBytes * 8 * OVERHEAD) / (sec * 1e6)).toFixed(1);
+      cachedUpBlob = new Blob([upRaw], { type: "text/plain" });
+      return cachedUpBlob;
     }
-
-    // Pre-allocate 512 KB incompressible random blob sent as text/plain (zero CORS preflight)
-    const upRaw = new Uint8Array(512 * 1024);
-    for (let off = 0; off < upRaw.length; off += 65536) {
-      crypto.getRandomValues(upRaw.subarray(off, off + 65536));
-    }
-    const upBlob = new Blob([upRaw], { type: "text/plain" });
 
     async function runUpload() {
       const totalMs = 2200;
@@ -2382,7 +2403,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
           xhr.onload = () => { xhrs.delete(xhr); resolve(xhr.status >= 200 && xhr.status < 400); };
           xhr.onerror = () => { xhrs.delete(xhr); resolve(false); };
           xhr.onabort = () => { xhrs.delete(xhr); resolve(false); };
-          xhr.send(upBlob);
+          xhr.send(getUpBlob());
         });
       }
 
@@ -2808,19 +2829,16 @@ export const SPEEDTEST_HTML = `<!doctype html>
       document.getElementById("copyOk").style.display = "none";
 
       try {
-        gaugeSub.textContent = "[" + currentRoom + "] 1/4 正在测国内边缘延迟...";
+        gaugeSub.textContent = "[" + currentRoom + "] 1/3 正在测国内边缘延迟...";
         const pingRes = await runIdlePing();
 
-        gaugeSub.textContent = "[" + currentRoom + "] 2/4 正在测多线下载与负载延迟...";
+        gaugeSub.textContent = "[" + currentRoom + "] 2/3 正在测单线程抗丢包（随后原地拉满多线）...";
         const dlRes = await runDownload();
         const dlLoadedDelta = Math.max(0, +(dlRes.loaded.avg - pingRes.stats.avg).toFixed(1));
-
-        gaugeSub.textContent = "[" + currentRoom + "] 3/4 正在测单线程抗丢包能力...";
-        const rawSingle = await runSingleDownload();
-        const singleDown = rawSingle > 0 ? rawSingle : 0;
+        const singleDown = dlRes.singleDown > 0 ? dlRes.singleDown : 0;
         const singleRatio = dlRes.mbps > 0 && singleDown > 0 ? Math.min(100, Math.round((singleDown / dlRes.mbps) * 100)) : 0;
 
-        gaugeSub.textContent = "[" + currentRoom + "] 4/4 正在测国内真实上传与上行 Bufferbloat...";
+        gaugeSub.textContent = "[" + currentRoom + "] 3/3 正在测国内真实上传与上行 Bufferbloat...";
         const ulRes = await runUpload();
         const upMbps = ulRes.mbps;
         const ulLoadedDelta = ulRes.loaded.avg > 0 ? Math.max(0, +(ulRes.loaded.avg - pingRes.stats.avg).toFixed(1)) : 0;
