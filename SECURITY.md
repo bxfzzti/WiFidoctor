@@ -28,7 +28,7 @@
 - **纯只读（Read-Only）**：仅调用系统原生查询命令（如 `ifconfig`、`route`、`networksetup`、`scutil --dns`、`scutil --proxy`、`system_profiler`、`ping`/`ping6`、`traceroute`/`tracert`、`netsh`、`Get-NetAdapter`、`arp -an` / `Get-NetNeighbor`），**不会修改网卡、DNS、代理、防火墙或路由器配置**。
 - **不采集凭据**：不读取、不上传任何 Wi-Fi 密码、路由器后台密码、PPPoE 账号密码、代理订阅链接或 SSH 私钥。
 - **隐私自动脱敏**：输出报告前自动隐藏公网 IPv6 后缀（`xxxx:xxxx:xxxx:xxxx`）、公网 traceroute 末段（`x.x.x.xxx`）以及 `--lan` 扫描到的设备 MAC 后三段（`xx:xx:xx`）。
-- **零外部静默回传**：脚本仅将结果打印到你的本地终端或写入临时局域网探针结果 `/tmp/home_net_mobile_probe.json`，不会主动向作者或任何第三方服务器上报诊断报告。
+- **零外部静默回传**：脚本仅将结果打印到你的本地终端或写入系统临时目录的局域网探针结果 `home_net_mobile_probe.json`（macOS/Linux 在 `/tmp`，Windows 在 `%TEMP%`），不会主动向作者或任何第三方服务器上报诊断报告。
 
 ---
 
@@ -36,10 +36,11 @@
 
 如果你选择使用本仓库可选配套站点 `https://speedtest.dayai.vip`（而非 `test.ustc.edu.cn`、`speedtest.net`、`fast.com` 等第三方测速站），其实际网络请求如下，完全对应 [`web/src/index.ts`](./web/src/index.ts) 与 [`web/src/ui.ts`](./web/src/ui.ts)：
 
-1. **无状态服务端（Stateless Worker）**：
+1. **无状态服务端（Stateless Worker）与响应安全头**：
    - 无数据库、无 Cloudflare KV / D1 / R2、无 Cookie、无第三方统计埋点。
    - 服务端日志仅记录 `method`、`path`、`status` 三项，不记录客户端完整 IP、User-Agent 或测速结果。
-2. **`GET /api/meta` 的真实用途**：
+   - 所有响应均附带 `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`、`Permissions-Policy` 安全响应头（HTML 主页同时下发 `Content-Security-Policy` 限制脚本/连接边界）；静态边缘缓存按构建版本键隔离并采用弱 `ETag`（兼容边缘压缩与 `304` 协商）。
+2. **`GET / HEAD /api/meta` 的真实用途**：
    - 仅利用 Cloudflare 边缘节点自带的 `request.cf` 与 `CF-Connecting-IP` 头，实时计算并返回脱敏后的 `ipMasked`（IPv4 末位脱敏为 `.xxx`，IPv6 末段脱敏为 `:xxxx:xxxx`）、出口节点 `colo`、城市、ASN 与运营商名称，用于在页面端自动识别宽带归属运营商与代理分流提示，**服务端不做任何落盘保存**。
 3. **测速流量直连公共节点（不经 `dayai.vip` 中转）**：
    - 实际下行并发测试、单线程测试与上行 POST 压测均在**你的浏览器内**直接向前端源码公开列出的国内/公共 CDN 边缘节点发起，`dayai.vip` 仅静态下发 HTML/JS，不代理、不解密、不经过你的测速数据包。

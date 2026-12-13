@@ -142,24 +142,48 @@ fi
 HW_PORTS=$(networksetup -listallhardwareports 2>/dev/null || true)
 WIFI_IF=$(awk -F ': ' '/^Hardware Port: (Wi-Fi|AirPort)$/ {getline; print $2; exit}' <<< "$HW_PORTS")
 STAT_IF="${ACTIVE_IF:-$WIFI_IF}"
+
+# 若默认出口为代理 TUN，回退到真实物理活跃接口查公网 IPv6
 CHECK_IF="${ACTIVE_IF:-$WIFI_IF}"
+case "$CHECK_IF" in
+  utun*|tun*|ppp*|ipsec*|"")
+    for cand in en0 "$WIFI_IF" en1 en2 en3 en4; do
+      [ -z "$cand" ] && continue
+      if ifconfig "$cand" 2>/dev/null | grep -q "status: active"; then
+        CHECK_IF="$cand"
+        break
+      fi
+    done
+    ;;
+esac
+
 CONTRAST_COUNT=$( [ "$QUICK" = 1 ] && echo 3 || echo 5 )
 CONTRAST_TIMEOUT=$( [ "$QUICK" = 1 ] && echo 1 || echo 2 )
+DNS_PROBE_HOST="wd-${RANDOM}-$$.baidu.com"
 
-# === 并发 DAG 探测（零串行空等，与 1 秒流量窗口完全重叠） ===
+# === 并发 DAG 探测（零串行空等；Wi-Fi 扫描与网关 Ping 错峰避免 CoreWLAN 离信道自污染） ===
 DAG_PIDS=()
 
 WIFI_STATUS=""
+WIFI_ACTIVE=0
 if [ -n "$WIFI_IF" ]; then
   WIFI_STATUS=$(ifconfig "$WIFI_IF" 2>/dev/null | awk '/inet |media:|status:/')
   if grep -q "status: active" <<< "$WIFI_STATUS"; then
-    system_profiler SPAirPortDataType > "$DAG_DIR/airport.txt" 2>/dev/null &
-    PID_AIRPORT=$!
-  else
-    PID_AIRPORT=""
+    WIFI_ACTIVE=1
   fi
+fi
+
+PID_AIRPORT=""
+if [ "$WIFI_ACTIVE" = 1 ]; then
+  # 先完成基线网关 Ping，再触发 system_profiler 扫频，避免离信道扫描制造假网关尖刺
+  {
+    [ -n "$MAIN_GW" ] && run_ping_worker "gw" "主路由或默认网关" "$MAIN_GW" "$PING_COUNT"
+    system_profiler SPAirPortDataType > "$DAG_DIR/airport.txt" 2>/dev/null || true
+  } &
+  PID_AIRPORT=$!
+  DAG_PIDS+=($PID_AIRPORT)
 else
-  PID_AIRPORT=""
+  [ -n "$MAIN_GW" ] && { run_ping_worker "gw" "主路由或默认网关" "$MAIN_GW" "$PING_COUNT" & DAG_PIDS+=($!); }
 fi
 
 if [ -n "$STAT_IF" ]; then
@@ -177,7 +201,6 @@ DAG_PIDS+=($!)
 
 [ -n "$CHILD_IP" ] && { run_ping_worker "child" "Mesh 子节点" "$CHILD_IP" "$PING_COUNT" & DAG_PIDS+=($!); }
 [ -n "$NAS_IP" ]   && { run_ping_worker "nas" "局域网 NAS" "$NAS_IP" "$PING_COUNT" & DAG_PIDS+=($!); }
-[ -n "$MAIN_GW" ]  && { run_ping_worker "gw" "主路由或默认网关" "$MAIN_GW" "$PING_COUNT" & DAG_PIDS+=($!); }
 run_ping_worker "pub" "公网探测 1：AliDNS (国内基线)" "223.5.5.5" "$PING_COUNT" &
 DAG_PIDS+=($!)
 run_ping_worker "pub2" "公网探测 2：DNSPod (跨网对照)" "119.29.29.29" "$CONTRAST_COUNT" "$CONTRAST_TIMEOUT" &
@@ -188,9 +211,9 @@ DAG_PIDS+=($!)
 scutil --dns 2>/dev/null | awk '/^resolver #1/{f=1} f{print; if(/^[[:space:]]*$/) exit}' | grep -E "resolver #1|nameserver\[|flags|reach" > "$DAG_DIR/scutil_dns.txt" 2>/dev/null &
 DAG_PIDS+=($!)
 if command -v dig >/dev/null 2>&1; then
-  dig +tries=1 +time=2 +stats www.baidu.com > "$DAG_DIR/dig_sys.txt" 2>/dev/null &
+  dig +tries=1 +time=2 +stats "$DNS_PROBE_HOST" > "$DAG_DIR/dig_sys.txt" 2>/dev/null &
   DAG_PIDS+=($!)
-  dig @223.5.5.5 +tries=1 +time=2 +stats www.baidu.com > "$DAG_DIR/dig_ali.txt" 2>/dev/null &
+  dig @223.5.5.5 +tries=1 +time=2 +stats "$DNS_PROBE_HOST" > "$DAG_DIR/dig_ali.txt" 2>/dev/null &
   DAG_PIDS+=($!)
 fi
 
@@ -234,6 +257,7 @@ WIRED_UNUSED=0
 WIRED_ACTIVE_IF=""
 DFS_CH=0
 WIFI_CH=""
+WIFI_WIDTH="20"
 CO_CH_COUNT=0
 WIFI_RSSI=""
 AWDL_UP=0
@@ -273,6 +297,8 @@ if [ -n "$WIFI_IF" ]; then
       printf '%s\n' "$WIFI_INFO"
       WIFI_RSSI=$(awk -F': ' '/Signal \/ Noise:/ {split($2,a," "); gsub(/[^0-9-]/,"",a[1]); print a[1]; exit}' <<< "$WIFI_INFO")
       WIFI_CH=$(awk -F': ' '/Channel:/ {split($2,a," "); gsub(/[^0-9]/,"",a[1]); print a[1]; exit}' <<< "$WIFI_INFO")
+      WIFI_WIDTH=$(awk -F': ' '/Channel:/ {if(match($0,/[0-9]+MHz/)) {w=substr($0,RSTART,RLENGTH); gsub(/MHz/,"",w); print w; exit}}' <<< "$WIFI_INFO")
+      [ -z "$WIFI_WIDTH" ] && WIFI_WIDTH="20"
       if grep -qiE "Enterprise|802\.1X" <<< "$WIFI_INFO"; then
         CORP_WIFI=1
         echo "🏢 检测到企业 Wi-Fi 环境（WPA2/WPA3 Enterprise / 802.1X）：免给家用光猫/路由器修改建议，重点排查端侧 DNS/代理/IPv6 与本机后台流量。"
@@ -280,21 +306,60 @@ if [ -n "$WIFI_IF" ]; then
         echo "ℹ️ 检测到 5GHz 仅 20MHz 频宽（常见于高密办公/酒店环境或家用路由误锁 20MHz，单设备无线速率上限偏低）。"
       fi
       if [ -n "$WIFI_CH" ]; then
-        CO_CH_COUNT=$(awk -v ch="$WIFI_CH" '
-          /Other Local Wi-Fi Networks:/ {other=1}
-          other && $0 ~ ("Channel: " ch " \\(") {c++}
-          END {print c+0}
+        # 按 80/160MHz 重叠频块统计同频邻居，避免 36/40/44/48 互相干扰却被漏记
+        CO_CH_COUNT=$(awk -v ch="$WIFI_CH" -v w="$WIFI_WIDTH" '
+          function blk_lo(c, wid) {
+            if (c < 36) return c;
+            if (wid >= 160) {
+              if (c >= 36 && c <= 64) return 36;
+              if (c >= 100 && c <= 128) return 100;
+            }
+            if (wid >= 80) {
+              if (c >= 36 && c <= 48) return 36;
+              if (c >= 52 && c <= 64) return 52;
+              if (c >= 100 && c <= 112) return 100;
+              if (c >= 116 && c <= 128) return 116;
+              if (c >= 132 && c <= 144) return 132;
+              if (c >= 149 && c <= 161) return 149;
+            }
+            return c;
+          }
+          function blk_hi(c, wid) {
+            if (c < 36) return c;
+            if (wid >= 160) {
+              if (c >= 36 && c <= 64) return 64;
+              if (c >= 100 && c <= 128) return 128;
+            }
+            if (wid >= 80) {
+              if (c >= 36 && c <= 48) return 48;
+              if (c >= 52 && c <= 64) return 64;
+              if (c >= 100 && c <= 112) return 112;
+              if (c >= 116 && c <= 128) return 128;
+              if (c >= 132 && c <= 144) return 144;
+              if (c >= 149 && c <= 161) return 161;
+            }
+            return c;
+          }
+          BEGIN { lo = blk_lo(ch + 0, w + 0); hi = blk_hi(ch + 0, w + 0); c = 0; }
+          /Other Local Wi-Fi Networks:/ { other = 1 }
+          other && /Channel:/ {
+            if (match($0, /Channel: [0-9]+/)) {
+              nc = substr($0, RSTART + 9, RLENGTH - 9) + 0;
+              if (nc >= lo && nc <= hi) c++;
+            }
+          }
+          END { print c + 0 }
         ' <<< "$AIRPORT_FULL")
-        echo "同频邻居 AP 数量（信道 ${WIFI_CH}）：${CO_CH_COUNT} 个"
+        echo "同频/同频块邻居 AP 数量（信道 ${WIFI_CH} @ ${WIFI_WIDTH}MHz）：${CO_CH_COUNT} 个"
         if [ "$WIFI_CH" -ge 52 ] 2>/dev/null && [ "$WIFI_CH" -le 144 ] 2>/dev/null; then
           DFS_CH=1
           if [ "$CORP_WIFI" = 1 ]; then
             echo "ℹ️ 当前处于 DFS 雷达信道（信道 ${WIFI_CH}，52–144）：企业无线由 IT 统一调度，偶发断流约 1 分钟可能是雷达退避。"
           else
-            echo "⚠️ 当前处于 DFS 雷达信道（信道 ${WIFI_CH}，52–144）：偶发断流约 1 分钟可能是雷达退避，建议改固定非 DFS 信道（36–48 或 149–161）。"
+            echo "⚠️ 当前处于 DFS 雷达信道（信道 ${WIFI_CH}，52–144）：偶发断流约 1 分钟可能是雷达退避，建议改固定非 DFS 信道（穿墙优先 149，备选 36）。"
           fi
         elif [ "$CO_CH_COUNT" -ge 4 ]; then
-          echo "🟡 信道 ${WIFI_CH} 同频邻居较多（${CO_CH_COUNT} 个），晚高峰无线容易互相抢占。"
+          echo "🟡 信道 ${WIFI_CH} 频块内邻居较多（${CO_CH_COUNT} 个），晚高峰无线容易互相抢占。"
         fi
       fi
     fi
@@ -409,7 +474,7 @@ if [ "$WATCH_SECS" -gt 0 ]; then
 fi
 
 echo
-echo "=== 4. DNS 解析耗时与配置 ==="
+echo "=== 4. DNS 解析耗时与配置（随机子域防缓存命中） ==="
 DNS_FLAG="OK"
 DNS_SUMMARY="未获取"
 SYS_DNS_MS=""
@@ -434,7 +499,7 @@ if command -v dig >/dev/null 2>&1; then
   SYS_DNS_SRV=$(awk '/SERVER:/ {print $3; exit}' <<< "$SYS_DIG")
   ALI_DIG=$(cat "$DAG_DIR/dig_ali.txt" 2>/dev/null || true)
   ALI_DNS_MS=$(awk '/Query time:/ {print $4; exit}' <<< "$ALI_DIG")
-  echo "系统默认 DNS 解析耗时：${SYS_DNS_MS:-超时/失败} ms (${SYS_DNS_SRV:-未知})｜223.5.5.5 直连：${ALI_DNS_MS:-超时/失败} ms"
+  echo "系统默认 DNS 无缓存解析耗时：${SYS_DNS_MS:-超时/失败} ms (${SYS_DNS_SRV:-未知})｜223.5.5.5 直连：${ALI_DNS_MS:-超时/失败} ms"
   if [ -z "$SYS_DNS_MS" ] && [ -n "$ALI_DNS_MS" ]; then
     DNS_FLAG="RED"
     DNS_SUMMARY="系统默认 DNS 超时，但直连 223.5.5.5 正常 (${ALI_DNS_MS} ms)"
@@ -476,7 +541,7 @@ cat "$DAG_DIR/proxy.txt" 2>/dev/null || true
 PUBLIC_PROBE_IF=$(cat "$DAG_DIR/pub_if.txt" 2>/dev/null || true)
 PROXY_WARN=0
 NETEXT_ACTIVE=0
-if grep -Eq "(HTTPEnable|HTTPSEnable|HTTPEnable|SOCKSEnable|ProxyAutoConfigEnable) : 1" "$DAG_DIR/proxy.txt" 2>/dev/null; then
+if grep -Eq "(HTTPEnable|HTTPSEnable|SOCKSEnable|ProxyAutoConfigEnable) : 1" "$DAG_DIR/proxy.txt" 2>/dev/null; then
   PROXY_WARN=1
 fi
 case "$PUBLIC_PROBE_IF" in
@@ -497,7 +562,7 @@ if [ -n "$NC_LINES" ]; then
 fi
 
 echo
-echo "=== 6. 本机后台流量与网卡错误帧快照（1 秒并发采样） ==="
+echo "=== 6. 本机接口流量与网卡错误帧快照（1 秒并发采样） ==="
 BG_TX_HIGH=0
 NIC_ERR_WARN=0
 BG_RX_MBPS="0.00"
@@ -526,13 +591,13 @@ if [ -n "$STAT_IF" ]; then
     [ "$DOERRS" -lt 0 ] && DOERRS=0
     BG_RX_MBPS=$(awk -v a="$RX1" -v b="$RX2" 'BEGIN{d=b-a; if(d<0)d=0; printf "%.2f", d*8/1000000}')
     BG_TX_MBPS=$(awk -v a="$TX1" -v b="$TX2" 'BEGIN{d=b-a; if(d<0)d=0; printf "%.2f", d*8/1000000}')
-    echo "接口 $STAT_IF 空闲后台速率：下行 ${BG_RX_MBPS} Mbps｜上行 ${BG_TX_MBPS} Mbps"
+    echo "接口 $STAT_IF 1 秒总速率（含局域网与公网）：下行 ${BG_RX_MBPS} Mbps｜上行 ${BG_TX_MBPS} Mbps"
     echo "接口 $STAT_IF 物理错误帧 (Ierrs/Oerrs)：累计 ${IERRS_TOTAL} / ${OERRS_TOTAL}｜1秒新增 +${DIERRS} / +${DOERRS}"
     if awk "BEGIN{exit !($BG_TX_MBPS >= 1.5)}"; then
       BG_TX_HIGH=1
-      echo "⚠️ 本机当前正在持续后台上传（${BG_TX_MBPS} Mbps），可能为 iCloud / 网盘 / 同步 / 系统更新偷跑，极易引发家用上行 Bufferbloat 飙升。"
+      echo "⚠️ 本机接口当前持续上行（${BG_TX_MBPS} Mbps）：若非局域网远程桌面/NAS 内网拷贝，则可能为网盘/iCloud 偷跑占满公网上行。"
       if command -v nettop >/dev/null 2>&1; then
-        echo "  近期累计上传 Top 3 进程 (nettop 只读快照)："
+        echo "  开机以来累计上传 Top 3 进程 (nettop 历史累计参考，非 1 秒瞬时值)："
         nettop -P -L 1 -n -J bytes_out 2>/dev/null | awk -F',' 'NR>1 && $2+0 > 0 {printf "%.1f MB  %s\n", $2/1048576, $1}' | sort -rn | head -n 3 | sed 's/^/    /' || true
       fi
     fi
@@ -546,15 +611,19 @@ if [ -n "$STAT_IF" ]; then
 fi
 
 echo
-echo "=== 7. 公网 IPv6 真通探测（后缀已脱敏） ==="
+echo "=== 7. 公网 IPv6 真通探测（后缀已脱敏并去重） ==="
 IPV6_STATUS="NONE"
 IPV6_BLACKHOLE=0
 if [ -n "$CHECK_IF" ]; then
   if [ -n "$IPV6_LIST" ]; then
-    while IFS= read -r addr; do
+    MASKED_V6_LIST=$(while IFS= read -r addr; do
       [ -z "$addr" ] && continue
-      echo "已检测到公网 IPv6：$(mask_ipv6 "$addr")"
-    done <<< "$IPV6_LIST"
+      mask_ipv6 "$addr"
+    done <<< "$IPV6_LIST" | sort -u)
+    while IFS= read -r maddr; do
+      [ -z "$maddr" ] && continue
+      echo "已检测到公网 IPv6（接口 ${CHECK_IF}）：${maddr}"
+    done <<< "$MASKED_V6_LIST"
     if [ -f "$DAG_DIR/v6.out" ]; then
       V6_OUT=$(cat "$DAG_DIR/v6.out" 2>/dev/null || true)
       V6_RX=$(awk -F', ' '/packets received/ {for(i=1;i<=NF;i++) if($i ~ /received/){gsub(/[^0-9]/,"",$i); print $i; exit}}' <<< "$V6_OUT")
@@ -598,18 +667,26 @@ fi
 NAT_STATE="UNKNOWN"
 CGNAT_SEEN=0
 RFC1918_HOPS=0
+HOP1_IP=""
+HOP2_IP=""
 NON_PRIV_HOPS=0
 SEEN_IPS=""
 for ttl in 1 2 3 4; do
   line=$(grep -m 1 -E "Time to live exceeded|bytes from" "$DAG_DIR/ttl_${ttl}.out" 2>/dev/null || true)
   if [[ "$line" =~ from[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+): ]]; then
     ip="${BASH_REMATCH[1]}"
+    [ "$ttl" = 1 ] && HOP1_IP="$ip"
+    [ "$ttl" = 2 ] && HOP2_IP="$ip"
     if awk -v ip="$ip" 'BEGIN{split(ip,o,"."); if(o[1]==10 || (o[1]==192 && o[2]==168) || (o[1]==172 && o[2]>=16 && o[2]<=31)) exit 0; exit 1}'; then
       if ! grep -qF "[$ip]" <<< "$SEEN_IPS"; then
         SEEN_IPS="${SEEN_IPS}[$ip]"
         RFC1918_HOPS=$((RFC1918_HOPS + 1))
       fi
-      echo "  跳 $ttl: $ip (内网)"
+      if [[ "$ttl" -ge 2 && "$ip" =~ ^10\. ]]; then
+        echo "  跳 $ttl: $ip (私网/可能为运营商 10.x BRAS)"
+      else
+        echo "  跳 $ttl: $ip (内网)"
+      fi
     elif awk -v ip="$ip" 'BEGIN{split(ip,o,"."); if(o[1]==100 && o[2]>=64 && o[2]<=127) exit 0; exit 1}'; then
       CGNAT_SEEN=1
       NON_PRIV_HOPS=$((NON_PRIV_HOPS + 1))
@@ -625,8 +702,13 @@ for ttl in 1 2 3 4; do
 done
 
 if [ "$RFC1918_HOPS" -ge 2 ]; then
-  NAT_STATE="DOUBLE_NAT"
-  echo "⚠️ 前 4 跳出现 ${RFC1918_HOPS} 个不同私网地址：疑似双层 NAT（光猫大概率仍为路由模式、未改桥接，请勿直接改主路由 PPPoE）。"
+  if [[ "$HOP2_IP" =~ ^10\. ]] && [[ "$HOP1_IP" =~ ^(192\.168\.|172\.) ]]; then
+    NAT_STATE="ISP_10_OR_DOUBLE_NAT"
+    echo "⚠️ 第 2 跳为 10.x 私网（${HOP2_IP}）：可能是移动/广电城域网 BRAS 内网段，也可能是光猫路由模式双层 NAT；未核实光猫模式和宽带账密前请勿改主路由 PPPoE。"
+  else
+    NAT_STATE="DOUBLE_NAT"
+    echo "⚠️ 前 4 跳出现 ${RFC1918_HOPS} 个不同私网地址：疑似双层 NAT（光猫大概率仍为路由模式、未改桥接，请勿直接改主路由 PPPoE）。"
+  fi
 elif [ "$RFC1918_HOPS" -eq 1 ] && [ "$NON_PRIV_HOPS" -ge 1 ]; then
   NAT_STATE="SINGLE_NAT"
   echo "🟢 NAT 层级清晰（1 层私网直出）：主路由直接拨号或光猫已桥接。"
@@ -715,7 +797,7 @@ elif [ "$NIC_ERR_WARN" = 1 ]; then
 elif [ "$CORP_WIFI" = 1 ]; then
   PHY_LIGHT="🏢 企业/高密 Wi-Fi ($ACTIVE_IF)：受控无线环境（免改家用光猫/路由建议）"
 elif [ "$IS_WIFI_IF" = 1 ]; then
-  PHY_LIGHT="🟢/🟡 无线接入 ($ACTIVE_IF)：信道 ${WIFI_CH:-未知}（同频邻居 ${CO_CH_COUNT} 个$( [ "$DFS_CH" = 1 ] && echo '，DFS 雷达信道' || echo '' )）"
+  PHY_LIGHT="🟢/🟡 无线接入 ($ACTIVE_IF)：信道 ${WIFI_CH:-未知}@${WIFI_WIDTH}MHz（同频块邻居 ${CO_CH_COUNT} 个$( [ "$DFS_CH" = 1 ] && echo '，DFS 雷达信道' || echo '' )）"
 else
   PHY_LIGHT="🟢 绿灯：物理链路握手正常 (${ACTIVE_IF}，错误帧 ${IERRS_TOTAL}/${OERRS_TOTAL})"
 fi
@@ -758,70 +840,84 @@ echo "- 物理层（网线/网卡）：${PHY_LIGHT}"
 echo "- 局域网网关（路由器/Mesh）：${GW_LIGHT}"
 echo "- 公网出口与对照：${PUB_LIGHT}"
 echo "- DNS 解析（对比 223.5.5.5）：$( [ "$DNS_FLAG" = "RED" ] && echo "🔴 ${DNS_SUMMARY}" || { [ "$DNS_FLAG" = "WARN" ] && echo "🟡 ${DNS_SUMMARY}" || echo "🟢 ${DNS_SUMMARY}"; } )"
-echo "- 本机后台流量：${STAT_IF} 下行 ${BG_RX_MBPS} / 上行 ${BG_TX_MBPS} Mbps$( [ "$BG_TX_HIGH" = 1 ] && echo " (⚠️ 本机持续后台上传)" || echo "" )"
+echo "- 本机接口流量：${STAT_IF} 下行 ${BG_RX_MBPS} / 上行 ${BG_TX_MBPS} Mbps$( [ "$BG_TX_HIGH" = 1 ] && echo " (⚠️ 持续上行，请区分公网上传与内网串流)" || echo "" )"
 echo "- IPv6 / MTU / NAT：IPv6=${IPV6_STATUS}｜MTU=${MTU_STATUS}｜NAT=${NAT_STATE}$( [ "$NETEXT_ACTIVE" = 1 ] && echo "｜网络扩展=已激活" || echo "" )"
 [ -n "$WATCH_SUMMARY" ] && echo "- 长时尾延迟：${WATCH_SUMMARY}"
 
+# 多因并列汇总（避免单一 elif 吞掉同时存在的次要异常）
+FINDINGS=()
+ACTIONS=()
+[ "$LINK_CAP_100" = 1 ] && {
+  FINDINGS+=("「网线或网口百兆协商」：网卡仅握手 100baseTX，千兆宽带也被锁死在 ~94 Mbps。")
+  ACTIONS+=("检查网线是否为 8 芯六类线并插在光猫/路由千兆口，换线后重跑本脚本验收。")
+}
+[ "$WIRED_UNUSED" = 1 ] && {
+  FINDINGS+=("「插线却走 Wi-Fi」：有线口 ${WIRED_ACTIVE_IF} 已通但默认路由仍在 ${ACTIVE_IF}。")
+  ACTIONS+=("在系统设置「网络 → 底部 … → 设定服务顺序」把有线拖到 Wi-Fi 最上方。")
+}
+[ "$NIC_ERR_WARN" = 1 ] && {
+  FINDINGS+=("「伪千兆错误帧」：物理层正在产生错误帧（Ierrs/Oerrs），会导致单线程暴跌。")
+  ACTIONS+=("重插或更换六类圆线/有线扩展坞，复测观察 Ierrs/Oerrs 新增是否归 0。")
+}
+[ "$IPV6_BLACKHOLE" = 1 ] && {
+  FINDINGS+=("「IPv6 黑洞」：拿到公网 IPv6 但外网不通，浏览器会先等 IPv6 超时再切 IPv4。")
+  ACTIONS+=("临时将当前网卡「配置 IPv6」改为「仅限本地链路」复测网页加载速度。")
+}
+[ "$DNS_FLAG" = "RED" ] && {
+  FINDINGS+=("「DNS 解析卡顿」：${DNS_SUMMARY}。")
+  ACTIONS+=("将当前网络 DNS 临时改为 223.5.5.5（并关闭异常 DoH/DoT），测试网页是否秒开。")
+}
+[ "$MTU_BLACKHOLE" = 1 ] && {
+  FINDINGS+=("「MTU 黑洞」：小包通但 DF 1464B 不通（1400B 可通），常见于 PPPoE/VPN MSS 未钳制。")
+  ACTIONS+=("检查 VPN 或路由器 PPPoE MTU（设为 1480/1492 并开启 MSS 钳制）。")
+}
+[ "$GW_FLAG" = "RED" ] && {
+  FINDINGS+=("「家里无线/Mesh 内网高抖动」：到主路由延迟/抖动已失真，和运营商无关。")
+  ACTIONS+=("原地开关 Wi-Fi 3 秒重连（排查粘滞漫游），或靠近主路由/插网线复测对比。")
+}
+[ "$PUB_FLAG" = "RED" ] && {
+  FINDINGS+=("「公网出口高延迟/丢包」：局域网内段尚可，瓶颈在公网出口、代理节点或上行拥塞。")
+  ACTIONS+=("关闭代理并暂停大流量上传后复测，仍高延迟则保留记录联系运营商核查。")
+}
+[ "$DFS_CH" = 1 ] && [ "$CORP_WIFI" = 0 ] && {
+  FINDINGS+=("「DFS 雷达信道（${WIFI_CH}）」：偶发全员 Wi-Fi 断流约 1 分钟多为雷达退避。")
+  ACTIONS+=("进路由器将 5GHz 信道固定为非 DFS 信道（穿墙优先 149，备选 36）。")
+}
+[ "$AWDL_SPIKE" = 1 ] && {
+  FINDINGS+=("「awdl0 周期尖刺」：信号良好但网关峰值达 ${GW_MAX}ms，常见于隔空投送/随航扫频。")
+  ACTIONS+=("临时将「隔空投送」设为接收关闭或断开随航，观察网关尖刺是否消失。")
+}
+[ "$BG_TX_HIGH" = 1 ] && {
+  FINDINGS+=("「本机持续上行（${BG_TX_MBPS} Mbps）」：若非局域网远程桌面/NAS 内网拷贝，可能是网盘/iCloud 偷跑引发上行 Bufferbloat。")
+  ACTIONS+=("在「活动监视器 → 网络」确认是否为公网上传进程，暂停后复测延迟。")
+}
+[ "$WATCH_SPIKE" = 1 ] && {
+  FINDINGS+=("「长时尾延迟尖刺」：--watch 抓到间歇性 >=100ms 尖刺，打游戏/开会易卡顿。")
+  ACTIONS+=("对照网关与公网 P99 差值锁定卡顿发生段。")
+}
+if [ "$PROXY_WARN" = 1 ] || [ "$NETEXT_ACTIVE" = 1 ]; then
+  FINDINGS+=("「系统代理/网络扩展已开启」：若仅特定国内 App、NAS 或远程桌面慢，优先核对代理分流与 LAN 绕过规则。")
+  ACTIONS+=("确认代理已绕过 192.168.0.0/16 与国内网盘/远控进程，或临时关闭代理复测。")
+fi
+
 echo
 echo "【白话诊断】"
-if [ "$LINK_CAP_100" = 1 ]; then
-  echo "  真凶大概率在「网线或网口」：网卡仅握手到 100M，千兆宽带也被卡死在 94 Mbps。"
-elif [ "$WIRED_UNUSED" = 1 ]; then
-  echo "  明明插了网线（${WIRED_ACTIVE_IF}）却依然在用 Wi-Fi（${ACTIVE_IF}）上网，这是 macOS 网络服务顺序误配，白白承受无线延迟。"
-elif [ "$NIC_ERR_WARN" = 1 ]; then
-  echo "  抓到典型「伪千兆」：物理层虽显示协商正常，但正在产生接口错误帧（Ierrs/Oerrs），网线接触不良或扩展坞掉帧会让单线程网速暴跌。"
-elif [ "$IPV6_BLACKHOLE" = 1 ]; then
-  echo "  发现典型「IPv6 黑洞」：系统拿到了公网 IPv6 但外网不可达，网页/App 会先等 IPv6 超时再切 IPv4 导致频繁转圈。"
-elif [ "$DNS_FLAG" = "RED" ]; then
-  echo "  瓶颈在「DNS 解析卡顿」：测速带宽可能正常，但每次开网页或 App 都要先等 DNS 慢解析（${DNS_SUMMARY}）。"
-elif [ "$MTU_BLACKHOLE" = 1 ]; then
-  echo "  发现「MTU 黑洞」：小包 Ping 正常但大包无法直达，典型表现是测速正常但网页/图片/大接口经常卡住。"
-elif [ "$BG_TX_HIGH" = 1 ]; then
-  echo "  本机此刻正在持续后台上传（${BG_TX_MBPS} Mbps），大概率是网盘/iCloud/同步占满家用上行造成全局卡顿。"
-elif [ "$CORP_WIFI" = 1 ]; then
-  echo "  当前处于企业或高密 Wi-Fi 环境（免改家用光猫/路由器）：其余基础指标正常，若卡顿重点排查代理分流或内网隔离。"
-elif [ "$GW_FLAG" = "RED" ]; then
-  echo "  真凶在「家里无线/Mesh 内网段」：连本机到主路由的延迟抖动都已失真，和运营商无关。"
-elif [ "$DFS_CH" = 1 ]; then
-  echo "  当前连在 DFS 雷达信道（${WIFI_CH}）：如果家里偶发全员 Wi-Fi 断流一分钟左右，多半是路由器躲雷达切信道。"
-elif [ "$AWDL_SPIKE" = 1 ]; then
-  echo "  Wi-Fi 信号不弱但到网关出现周期性高延迟尖刺（最大 ${GW_MAX}ms），苹果 macOS 常见于 awdl0（隔空投送/随航/通用控制）扫频抢占。"
-elif [ "$PUB_FLAG" = "RED" ]; then
-  echo "  局域网内段尚可，瓶颈在「公网出口、代理节点或家里上行被上传打满」。"
-elif [ "$WATCH_SPIKE" = 1 ]; then
-  echo "  长时采样抓到间歇性 >100ms 延迟尖刺，即使 4 包快检正常也会在打游戏/开会时突然卡顿。"
-elif [ "$PROXY_WARN" = 1 ] || [ "$NETEXT_ACTIVE" = 1 ]; then
-  echo "  物理层和局域网基线正常；注意本机开启了代理/网络扩展，若只有特定国内软件或 NAS 卡顿，优先检查代理分流绕过规则。"
+if [ "${#FINDINGS[@]}" -eq 0 ]; then
+  if [ "$CORP_WIFI" = 1 ]; then
+    echo "  当前处于企业或高密 Wi-Fi 环境（免给家用光猫/路由修改建议）：其余基础指标健康。"
+  else
+    echo "  本机物理层、网关、DNS 与三路出口指标均健康。若偶发卡顿未抓到，可加 --watch 30 连续抓 P95/P99 尾延迟。"
+  fi
 else
-  echo "  本机物理层、网关、DNS 与三路出口指标均健康。若偶发卡顿未抓到，可加 --watch 30 连续抓 P95/P99 尾延迟。"
+  for i in "${!FINDINGS[@]}"; do
+    echo "  $((i + 1)). ${FINDINGS[$i]}"
+  done
 fi
 
 echo
 echo "【建议下一步】"
-if [ "$LINK_CAP_100" = 1 ]; then
-  echo "  1. 先做这一项：检查网线是否为 8 芯六类线、是否插在光猫/路由器的千兆口（非百兆口），换线后重跑本脚本验收。"
-elif [ "$WIRED_UNUSED" = 1 ]; then
-  echo "  1. 先做这一项：打开系统设置「网络 → 底部 … 按钮 → 设定服务顺序」，把有线网口拖到 Wi-Fi 最上方。"
-elif [ "$NIC_ERR_WARN" = 1 ]; then
-  echo "  1. 先做这一项：重插或更换网线/Type-C 有线扩展坞，再跑一次本脚本看 Ierrs/Oerrs 新增是否归 0。"
-elif [ "$IPV6_BLACKHOLE" = 1 ]; then
-  echo "  1. 先做这一项：临时将当前网卡的「配置 IPv6」改为「仅限本地链路」（或关闭无效 IPv6）后复测网页打开速度。"
-elif [ "$DNS_FLAG" = "RED" ]; then
-  echo "  1. 先做这一项：将当前网络 DNS 临时改为 223.5.5.5（并关闭异常 DoH/DoT），测试网页秒开是否恢复。"
-elif [ "$MTU_BLACKHOLE" = 1 ]; then
-  echo "  1. 先做这一项：检查 VPN 客户端或路由器 PPPoE MTU/MSS 钳制（建议设为 1480/1492 对应 MSS 1440）。"
-elif [ "$BG_TX_HIGH" = 1 ]; then
-  echo "  1. 先做这一项：打开「活动监视器 → 网络」确认并暂停正在上传的网盘/iCloud 进程，再复测延迟。"
-elif [ "$CORP_WIFI" = 1 ]; then
-  echo "  1. 先做这一项：保持公司无线不动，若访问特定服务卡顿，优先排查代理分流、网络扩展或切换手机 5G 对比。"
-elif [ "$DFS_CH" = 1 ]; then
-  echo "  1. 先做这一项：进路由器把 5GHz 信道从「自动/DFS(${WIFI_CH})」固定为 36、44 或 149。"
-elif [ "$AWDL_SPIKE" = 1 ]; then
-  echo "  1. 先做这一项：临时关闭「隔空投送（改为接收关闭）」或断开随航设备，确认网关延迟尖刺是否消失。"
-elif [ "$GW_FLAG" = "RED" ] || { [ "$GW_FLAG" = "WARN" ] && [ "$IS_WIFI_IF" = 1 ]; }; then
-  echo "  1. 先做这一项：原地开关 Wi-Fi 3 秒重连（排查苹果粘滞漫游），或用网线/靠近主路由对比测试一次。"
-elif [ "$PROXY_WARN" = 1 ] || [ "$NETEXT_ACTIVE" = 1 ]; then
-  echo "  1. 先做这一项：临时关闭系统代理/VPN 扩展，或确认已绕过局域网段（192.168.0.0/16）及国内网盘/远程桌面进程。"
+if [ "${#ACTIONS[@]}" -gt 0 ]; then
+  echo "  1. 先做这一项：${ACTIONS[0]}"
 else
   echo "  1. 先做这一项：用任意常用测速工具（test.ustc.edu.cn / speedtest.net / 可选配套 speedtest.dayai.vip）在卡顿房间测一次上下行与延迟；抓偶发跳 Ping 可跑 --watch 30。"
 fi

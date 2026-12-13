@@ -13,7 +13,7 @@ WiFidoctor 是一套**「只读证据定位 + 路由器参数精准调优 + 同�
 
 1. **端侧与全链路定界**：通过只读本地脚本（macOS / Windows）、手机局域网探针（`mobile_probe.py`）和任一网页测速结果，区分 4 芯百兆线（`100baseTX`）、2.4GHz 粘连、DFS 雷达退避、双频无线 Mesh 互抢、Bufferbloat 排队拥塞、代理误劫持与运营商双层 NAT / PCDN 限速。
 2. **6 大品牌路由器参数精准优化**：内置**小米/Redmi、华硕 ASUS、TP-Link、华为/荣耀、中兴、OpenWrt** 精确后台入口与高频调优矩阵：
-   - **频宽与信道优化**：`80MHz` vs `160MHz` 穿墙信噪比权衡、避开 DFS 雷达信道（52–144）固定 `36/44/149`、拆分「双频合一」防手机粘在 2.4GHz；
+   - **频宽与信道优化**：`80MHz` vs `160MHz` 穿墙信噪比权衡、避开 DFS 雷达信道（52–144）国内优先固定高功率 `149`（次选 `36`）、拆分「双频合一」防手机粘在 2.4GHz；
    - **Mesh 与多路由拓扑**：何时拆双频无线 Mesh 改独立 SSID 无线中继、避开单买三频路由大坑、何时拉 ¥150 隐形光纤有线回程；
    - **QoS / Bufferbloat 治理**：路由限速（实测上行 85%–90%）与 OpenWrt SQM (`cake`) 压低负载延迟；
    - **代理旁路与双层 NAT 护栏**：局域网 CIDR 与网盘/远程桌面 `DIRECT` 放行，未核实光猫桥接与宽带账号前绝不盲改 PPPoE。
@@ -44,7 +44,7 @@ cp -R skills/home-network-troubleshooter ~/.gemini/config/skills/
 ### 方式 2：先下载安装脚本审阅，再执行（GitHub Raw）
 
 ```bash
-# macOS / Linux（建议先 cat install.sh 审阅后再运行）
+# macOS / Linux（无需预装 git，支持 --target gemini|claude|codex|all|project，建议先审阅再运行）
 curl -fsSL https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/scripts/install.sh -o /tmp/wifidoctor_install.sh
 less /tmp/wifidoctor_install.sh
 bash /tmp/wifidoctor_install.sh

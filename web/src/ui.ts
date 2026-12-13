@@ -4,10 +4,10 @@ export const SPEEDTEST_HTML = `<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>WiFidoctor Speedtest · 国内实时测速与链路定位工作台</title>
-  <meta name="description" content="多线国内 CDN 并发上下行实时测速，3 秒出真相：自动生成家庭网络链路状态图、白话根因定位与 AI 排障建议。" />
+  <meta name="description" content="多线国内 CDN 并发上下行实时测速，几秒测清真实带宽、单线程抗丢包与 Bufferbloat 瓶颈，并输出路由器调优与 AI 排障建议。" />
   <meta name="theme-color" content="#000000" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="canonical" href="https://speedtest.dayai.vip/" />
   <style>
     :root {
@@ -659,20 +659,99 @@ export const SPEEDTEST_HTML = `<!doctype html>
 
     .next-actions {
       display: flex;
-      flex-wrap: wrap;
+      flex-direction: column;
       gap: 10px;
-      align-items: center;
+      align-items: stretch;
     }
 
+    .secondary-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .mode-row {
+      margin-top: 12px;
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--ink-light-muted);
+    }
+
+    .mode-rail {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .mode-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--ink-light-muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: color .15s ease, background .15s ease;
+    }
+
+    .mode-pill.active {
+      background: rgba(41, 151, 255, 0.24);
+      color: #fff;
+    }
+
+    .mode-ext-link {
+      color: #8cd3ff;
+      font-weight: 600;
+      padding: 4px 6px;
+    }
+
+    .mode-ext-link:hover { text-decoration: underline; }
+
+    .more-disclosure {
+      margin-top: 12px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+    }
+
+    .more-disclosure > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 12px 14px;
+      min-height: 44px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #93c5fd;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .more-disclosure > summary::-webkit-details-marker { display: none; }
+    .more-disclosure > summary::after { content: "展开 ▾"; font-size: 12px; color: var(--ink-light-muted); }
+    .more-disclosure[open] > summary::after { content: "收起 ▴"; }
+    .more-disclosure-body { padding: 0 14px 14px; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 12px; }
+
     .btn-ai {
-      flex: 1 1 auto;
-      min-width: 200px;
-      padding: 11px 16px;
+      flex: 0 0 auto;
+      width: 100%;
+      min-height: 46px;
+      padding: 12px 18px;
       border-radius: 999px;
       border: none;
       background: var(--blue-deep);
       color: #fff;
-      font-size: 14px;
+      font-size: 14.5px;
       font-weight: 700;
       cursor: pointer;
       transition: background .15s ease, transform 100ms ease-out;
@@ -681,18 +760,21 @@ export const SPEEDTEST_HTML = `<!doctype html>
     .btn-ai.copied { background: #198754; color: #fff; }
 
     .btn-sub {
-      flex: 0 1 auto;
-      padding: 11px 16px;
+      flex: 0 0 auto;
+      min-height: 44px;
+      padding: 10px 14px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.22);
       background: rgba(255, 255, 255, 0.06);
       color: #fff;
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      text-align: center;
+      white-space: nowrap;
     }
 
-    .link-skill { font-size: 13px; font-weight: 600; color: #8cd3ff; margin-left: auto; }
+    .link-skill { display: inline-flex; align-items: center; min-height: 40px; font-size: 13px; font-weight: 600; color: #8cd3ff; }
     .copy-ok { display: none; margin-top: 8px; font-size: 12.5px; color: #4ade80; }
     .copy-fallback {
       margin-top: 10px;
@@ -1170,21 +1252,25 @@ export const SPEEDTEST_HTML = `<!doctype html>
       .wrap { width: min(100% - 24px, var(--max)); }
       .wrap.narrow { width: min(100% - 24px, 760px); }
       .ln-inner { width: min(100% - 24px, var(--max)); }
+      .ln-cta { min-height: 40px; display: inline-flex; align-items: center; }
       .stage-top { padding: 11px 12px; gap: 8px; }
       .room-pills { width: 100%; justify-content: flex-start; gap: 6px; }
-      .pill { padding: 4px 9px; font-size: 11.5px; }
-      .exit-pill { font-size: 11px; padding: 3px 9px; white-space: nowrap; }
+      .pill { min-height: 44px; padding: 8px 11px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+      .ctx-pill { min-height: 44px; padding: 8px 12px; font-size: 12.5px; display: inline-flex; align-items: center; justify-content: center; }
+      .mode-pill { min-height: 44px; padding: 8px 12px; }
+      .exit-pill { font-size: 11.5px; padding: 5px 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .tabs { padding: 4px; gap: 2px; }
-      .tab-btn { padding: 7px 10px; font-size: 11.5px; }
+      .tab-btn { min-height: 44px; padding: 8px 10px; font-size: 12px; }
       .tab-panel { padding: 18px 14px; }
-      .copy-btn { padding: 4px 10px; font-size: 11.5px; white-space: nowrap; }
+      .copy-btn { min-height: 44px; padding: 8px 12px; font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }
+      .cmp-clear { min-height: 44px; padding: 6px 12px; display: inline-flex; align-items: center; margin-top: 6px; margin-left: 0; }
       .next-actions { flex-direction: column; align-items: stretch; }
       .btn-ai, .btn-sub {
         flex: 0 0 auto;
         width: 100%;
         min-width: 0;
         min-height: 44px;
-        padding: 12px 16px;
+        padding: 12px 14px;
         text-align: center;
         white-space: nowrap;
       }
@@ -1228,10 +1314,10 @@ export const SPEEDTEST_HTML = `<!doctype html>
       <div class="wrap center">
         <h1 class="hero-title">
           家里的网到底快不快？<br />
-          <span class="grad">点一下，3 秒出真相。</span>
+          <span class="grad">点一下，几秒测清真实带宽。</span>
         </h1>
         <p class="hero-sub">
-          多线国内节点实时测出真实上下行与抖动，自动标出家庭链路可疑环节并告诉你怎么接力排查。
+          多线国内节点实时测出真实上下行、单线程与 Bufferbloat 排队延迟，自动给出根因定位与路由器调优建议。
         </p>
 
         <div class="speed-stage" aria-label="实时测速与链路定位工作台">
@@ -1254,27 +1340,37 @@ export const SPEEDTEST_HTML = `<!doctype html>
             </div>
 
             <div class="gauge-readout"><span id="gaugeNum">0.0</span><span class="gauge-unit">Mbps</span></div>
-            <div id="gaugeSub" class="gauge-sub">手机、电脑点开即测，同时测国内下载、上传与负载延迟</div>
+            <div id="gaugeSub" class="gauge-sub">手机、电脑点开即测，同步测国内单/多线下载、上传与负载延迟</div>
 
             <button id="btnStart" class="start-btn pressable" type="button">开始测速</button>
+
+            <div class="mode-row">
+              <div class="mode-rail" id="modePills" role="group" aria-label="测速精度模式">
+                <button class="mode-pill pressable active" type="button" data-mode="fast">快速 (~6秒)</button>
+                <button class="mode-pill pressable" type="button" data-mode="precise">精准 (~12秒)</button>
+              </div>
+              <a class="mode-ext-link" href="https://test.ustc.edu.cn" target="_blank" rel="noopener">中科大对照 ↗</a>
+            </div>
 
             <div id="progWrap" class="prog-wrap">
               <div class="prog-bar"><div id="progFill" class="prog-fill"></div></div>
             </div>
 
-            <div id="resultArea" class="result-area" aria-live="polite">
-              <div id="speedWaveBox" class="wave-box" hidden>
-                <div id="waveScrubBar" class="wave-scrub-bar">
-                  <span id="waveScrubText">按住曲线左右拖动查逐刻速率</span>
-                  <span class="wave-legend">
-                    <span><i class="wave-dot" style="background:#2997ff;"></i>下载</span>
-                    <span><i class="wave-dot" style="background:#30d158;"></i>上传</span>
-                  </span>
-                </div>
-                <div id="speedWaveTouch" class="wave-touch-area">
-                  <svg id="speedWaveSvg" viewBox="0 0 460 108" role="img" aria-label="下载与上传实时速率曲线"></svg>
-                </div>
+            <div id="speedWaveBox" class="wave-box" hidden style="margin-top:16px;text-align:left;">
+              <div id="waveScrubBar" class="wave-scrub-bar">
+                <span id="waveScrubText">实时速率曲线（单流 → 多线 → 上行独立标尺）</span>
+                <span class="wave-legend">
+                  <span><i class="wave-dot" style="background:#38bdf8;"></i>单流</span>
+                  <span><i class="wave-dot" style="background:#2997ff;"></i>多线</span>
+                  <span><i class="wave-dot" style="background:#30d158;"></i>上传</span>
+                </span>
               </div>
+              <div id="speedWaveTouch" class="wave-touch-area">
+                <svg id="speedWaveSvg" viewBox="0 0 460 108" role="img" aria-label="分阶段实时速率曲线（单流、多线下载与上行独立标尺）"></svg>
+              </div>
+            </div>
+
+            <div id="resultArea" class="result-area" aria-live="polite">
               <div class="metrics-strip">
                 <div class="m-card"><small>国内下载</small><strong id="mDown">--</strong><em>Mbps</em><div id="mSingleSub" class="m-sub"></div></div>
                 <div class="m-card"><small>国内上传</small><strong id="mUp">--</strong><em>Mbps</em></div>
@@ -1282,7 +1378,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
                 <div class="m-card"><small>负载延迟增幅</small><strong id="mLoad">--</strong><em>ms</em><div id="mLoadSub" class="m-sub"></div></div>
               </div>
 
-              <!-- Layer 1: Verdict -->
+              <!-- Layer 1: Compact Verdict + Primary CTA (Progressive Disclosure) -->
               <div id="verdictCard" class="verdict-card">
                 <div class="verdict-top">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -1296,40 +1392,13 @@ export const SPEEDTEST_HTML = `<!doctype html>
                 <p id="verdictDesc">--</p>
               </div>
 
-              <!-- Layer 2 & 3: Natural Bridge & Action -->
               <div class="next-box">
-                <p id="bridgeTitle" class="bridge-title">--</p>
-                <p id="bridgeWhy" class="bridge-why">--</p>
-                <ol id="nextList" class="next-list"></ol>
-                <div class="ctx-tags">
-                  <p class="ctx-hint">可选补充（1 秒点选，让 AI 首轮按套餐精准判断）</p>
-                  <div class="ctx-row">
-                    <span class="ctx-label">宽带套餐</span>
-                    <div class="ctx-pills" id="planPills">
-                      <button class="ctx-pill pressable" type="button" data-plan="100M">100M</button>
-                      <button class="ctx-pill pressable" type="button" data-plan="200M">200M</button>
-                      <button class="ctx-pill pressable" type="button" data-plan="300M">300M</button>
-                      <button class="ctx-pill pressable" type="button" data-plan="500M">500M</button>
-                      <button class="ctx-pill pressable" type="button" data-plan="1000M">1000M</button>
-                      <button class="ctx-pill pressable active" type="button" data-plan="不确定">不确定</button>
-                    </div>
-                  </div>
-                  <div class="ctx-row">
-                    <span class="ctx-label">当前痛点</span>
-                    <div class="ctx-pills" id="painPills">
-                      <button class="ctx-pill pressable active" type="button" data-pain="例行体检">例行体检</button>
-                      <button class="ctx-pill pressable" type="button" data-pain="速度跑不满">速度跑不满</button>
-                      <button class="ctx-pill pressable" type="button" data-pain="游戏跳 Ping">游戏跳 Ping</button>
-                      <button class="ctx-pill pressable" type="button" data-pain="视频卡顿">视频卡顿</button>
-                      <button class="ctx-pill pressable" type="button" data-pain="偶发断流">偶发断流</button>
-                    </div>
-                  </div>
-                </div>
                 <div class="next-actions">
                   <button id="btnCopyAI" class="btn-ai pressable" type="button">复制测速结果发给 AI 深查</button>
-                  <button id="btnSaveCard" class="btn-sub pressable" type="button">保存成绩单 / 对比图</button>
-                  <button id="btnAnotherRoom" class="btn-sub pressable" type="button">换个房间再测对比</button>
-                  <a class="link-skill" href="#ai-guide">安装 WiFidoctor Skill →</a>
+                  <div class="secondary-actions">
+                    <button id="btnSaveCard" class="btn-sub pressable" type="button">保存成绩单 / 对比图</button>
+                    <button id="btnAnotherRoom" class="btn-sub pressable" type="button">换个房间再测对比</button>
+                  </div>
                 </div>
                 <div id="copyOk" class="copy-ok">已复制测速结果与专属诊断指令！直接发给豆包 / DeepSeek / ChatGPT 或你的 AI Agent 即可。</div>
                 <div id="copyFallback" class="copy-fallback" hidden>
@@ -1337,6 +1406,41 @@ export const SPEEDTEST_HTML = `<!doctype html>
                   <textarea id="copyFallbackText" class="copy-fallback-ta" readonly rows="5"></textarea>
                 </div>
                 <div id="cmpLine" class="cmp-line"></div>
+
+                <!-- Layer 2: Progressive Disclosure for Plan/Pain Tags & Detailed Steps -->
+                <details id="moreDetails" class="more-disclosure">
+                  <summary>补充宽带套餐 / 痛点与详细排障步骤</summary>
+                  <div class="more-disclosure-body">
+                    <div class="ctx-tags">
+                      <p class="ctx-hint">可选补充（点选后自动按宽带套餐重算达标率与 AI 报告）</p>
+                      <div class="ctx-row">
+                        <span class="ctx-label">宽带套餐</span>
+                        <div class="ctx-pills" id="planPills">
+                          <button class="ctx-pill pressable" type="button" data-plan="100M">100M</button>
+                          <button class="ctx-pill pressable" type="button" data-plan="200M">200M</button>
+                          <button class="ctx-pill pressable" type="button" data-plan="300M">300M</button>
+                          <button class="ctx-pill pressable" type="button" data-plan="500M">500M</button>
+                          <button class="ctx-pill pressable" type="button" data-plan="1000M">1000M</button>
+                          <button class="ctx-pill pressable active" type="button" data-plan="不确定">不确定</button>
+                        </div>
+                      </div>
+                      <div class="ctx-row">
+                        <span class="ctx-label">当前痛点</span>
+                        <div class="ctx-pills" id="painPills">
+                          <button class="ctx-pill pressable active" type="button" data-pain="例行体检">例行体检</button>
+                          <button class="ctx-pill pressable" type="button" data-pain="速度跑不满">速度跑不满</button>
+                          <button class="ctx-pill pressable" type="button" data-pain="游戏跳 Ping">游戏跳 Ping</button>
+                          <button class="ctx-pill pressable" type="button" data-pain="视频卡顿">视频卡顿</button>
+                          <button class="ctx-pill pressable" type="button" data-pain="偶发断流">偶发断流</button>
+                        </div>
+                      </div>
+                    </div>
+                    <p id="bridgeTitle" class="bridge-title">--</p>
+                    <p id="bridgeWhy" class="bridge-why">--</p>
+                    <ol id="nextList" class="next-list"></ol>
+                    <a class="link-skill" href="#ai-guide">安装 WiFidoctor Skill 或运行本机只读脚本 →</a>
+                  </div>
+                </details>
               </div>
             </div>
           </div>
@@ -1482,7 +1586,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
               <span>备用 2（Windows PowerShell）：从 GitHub Raw 下载安装脚本</span>
               <button class="copy-btn" type="button" data-copy-target="cmd-skill-win">复制 Win 命令</button>
             </div>
-            <pre class="code-box" id="cmd-skill-win">irm https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/scripts/install.ps1 -OutFile $env:TEMP\wifidoctor_install.ps1; &amp; $env:TEMP\wifidoctor_install.ps1</pre>
+            <pre class="code-box" id="cmd-skill-win">irm https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/scripts/install.ps1 -OutFile $env:TEMP\\wifidoctor_install.ps1; &amp; $env:TEMP\\wifidoctor_install.ps1</pre>
             <p style="margin:8px 0 0; font-size:13px; color:var(--ink-light-muted);">支持 Antigravity / Claude Code / Codex；所有安装器与测速站源码均在 GitHub 公开，执行前可先打开脚本审阅。</p>
           </div>
           <div class="step-block">
@@ -1500,7 +1604,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
             <pre class="code-box" id="prompt-ai">请扮演遵循「证据优先、先定界再调优」原则的家庭网络工程师，根据我在 speedtest.dayai.vip（或其他测速站）的结果及终端体检输出帮我排查并优化路由器：
 1. 若你具备本机终端/只读命令执行能力且测速设备为本机，可先自动做一次纯只读、不改配置、不断网的本机快检（核查网卡协商 100baseTX/1000baseT、Wi-Fi 频段速率与 DFS 信道、系统代理与 TUN、网关分段 Ping），再结合我的宽带套餐基准定界。
 2. 区分「手机/Wi-Fi 频段粘连」「Mesh 回程」「100M 网线/光猫口」与「上行拥塞/代理劫持」；未核实光猫桥接和宽带账号密码前，绝不建议将主路由从 DHCP 改为 PPPoE，绝不索要路由器密码，也不让我远程重置正在依赖上网的子路由。
-3. 针对我的路由器品牌（小米/华硕/TP-Link/华为/中兴/OpenWrt）给出精确菜单路径与单变量调优动作（如 80MHz、固定信道 36/149、拆双频合一、QoS/SQM 限速或代理绕过），每次只改 1 项并给出同位置复测验收标准。</pre>
+3. 针对我的路由器品牌（小米/华硕/TP-Link/华为/中兴/OpenWrt）给出精确菜单路径与单变量调优动作（如 80MHz、国内优先固定高功率信道 149 或次选 36、拆双频合一、QoS/SQM 限速或代理绕过），每次只改 1 项并给出同位置复测验收标准。</pre>
           </div>
         </div>
 
@@ -1531,7 +1635,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
               <span>打开 Windows PowerShell 下载并执行 GitHub 只读脚本（支持先用记事本审阅源码）</span>
               <button class="copy-btn" type="button" data-copy-target="cmd-win">复制命令</button>
             </div>
-            <pre class="code-box" id="cmd-win">irm https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/skills/home-network-troubleshooter/scripts/diagnose_win.ps1 -OutFile $env:TEMP\diagnose_win.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\diagnose_win.ps1</pre>
+            <pre class="code-box" id="cmd-win">irm https://raw.githubusercontent.com/bxfzzti/WiFidoctor/main/skills/home-network-troubleshooter/scripts/diagnose_win.ps1 -OutFile $env:TEMP\\diagnose_win.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\\diagnose_win.ps1</pre>
             <p style="margin:8px 0 0; font-size:13px; color:var(--ink-light-muted);">支持 Windows 10 / 11，跑完会在末尾直接打印「自动体检结论与下一步建议」，也可贴给任意 AI 继续路由器调优。</p>
           </div>
         </div>
@@ -1604,7 +1708,8 @@ export const SPEEDTEST_HTML = `<!doctype html>
       <img id="cardPreviewImg" alt="WiFidoctor 网络体检成绩单" />
       <p style="margin:0 0 12px; font-size:12px; color:#94a3b8;">手机可长按图片直接保存，适合发小红书、家庭群或给宽带装维作对照凭证。</p>
       <div class="card-modal-actions">
-        <a id="cardDownloadLink" class="btn-ai pressable" style="text-decoration:none; text-align:center;" download="WiFidoctor-成绩单.png">下载高清 PNG</a>
+        <button id="btnShareCard" class="btn-ai pressable" type="button" hidden>系统分享 / 存到相册</button>
+        <a id="cardDownloadLink" class="btn-sub pressable" style="text-decoration:none; text-align:center;" download="WiFidoctor-成绩单.png">下载高清 PNG</a>
       </div>
     </div>
   </section>
@@ -1841,8 +1946,9 @@ export const SPEEDTEST_HTML = `<!doctype html>
       reveals.forEach((el) => el.classList.add("visible"));
     }
 
-    // 2. Proxy awareness check
-    const PROXY_AS_RE = /(Cloudflare|DigitalOcean|Vultr|Amazon|Google Cloud|Hetzner|Linode|Akamai|Oracle|OVH|DMIT|Bandwagon|M247|Choopa|Zenlayer)/i;
+    // 2. Shared pure scoring, Bufferbloat, scene & interpretation logic (injected from src/logic.ts)
+    /*__WIFIDOCTOR_LOGIC__*/
+
     let metaInfo = { country: "", city: "", asOrganization: "" };
     (async function checkExit() {
       const el = document.getElementById("exitPill");
@@ -1853,7 +1959,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
         const isProxy = (metaInfo.country && metaInfo.country !== "CN") || PROXY_AS_RE.test(metaInfo.asOrganization || "");
         if (isProxy) {
           el.classList.add("warn");
-          el.textContent = "⚠️ 疑似开启代理（" + (metaInfo.country || "境外") + "）；测速流默认直连国内";
+          el.textContent = "⚠️ 疑似代理出口（" + (metaInfo.country || "境外") + "）；受系统分流影响";
         } else {
           el.textContent = "✓ 国内多线节点就绪 · " + (metaInfo.asOrganization || "直连");
         }
@@ -1862,8 +1968,9 @@ export const SPEEDTEST_HTML = `<!doctype html>
       }
     })();
 
-    // 3. Room & Context Tag Selectors (with Spring Sliding Pill)
+    // 3. Room, Mode & Context Tag Selectors (with Spring Sliding Pill)
     let currentRoom = "当前位置";
+    let currentMode = "fast";
     const roomSeg = attachSegmentedIndicator(document.getElementById("roomPillTrack"), ".pill.active");
     document.querySelectorAll("#roomPills .pill").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1871,6 +1978,14 @@ export const SPEEDTEST_HTML = `<!doctype html>
         btn.classList.add("active");
         currentRoom = btn.dataset.room;
         roomSeg.sync(false);
+      });
+    });
+
+    document.querySelectorAll("#modePills .mode-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#modePills .mode-pill").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentMode = btn.dataset.mode || "fast";
       });
     });
 
@@ -1890,38 +2005,6 @@ export const SPEEDTEST_HTML = `<!doctype html>
     let currentPain = "例行体检";
     let latestRun = null;
 
-    function parsePlanMbps(p) {
-      if (!p || p === "不确定") return 0;
-      const num = parseInt(p, 10);
-      return Number.isFinite(num) && num > 0 ? num : 0;
-    }
-
-    function calcGrade(worstDelta) {
-      if (worstDelta < 5) return { letter: "A+", level: "good" };
-      if (worstDelta < 15) return { letter: "A", level: "good" };
-      if (worstDelta < 30) return { letter: "B", level: "good" };
-      if (worstDelta < 60) return { letter: "C", level: "warn" };
-      if (worstDelta < 120) return { letter: "D", level: "warn" };
-      return { letter: "F", level: "bad" };
-    }
-
-    function calcScore(m, planMbps) {
-      let s = 100;
-      if (planMbps > 0) {
-        const pct = (m.down / planMbps) * 100;
-        if (pct < 85) s -= Math.min(38, Math.round((85 - pct) * 0.52));
-      } else if (m.down < 100) {
-        s -= Math.min(35, Math.round((100 - m.down) * 0.35));
-      }
-      const wDelta = m.worstLoadDelta ?? m.loadedDelta ?? 0;
-      if (wDelta > 15) s -= Math.min(28, Math.round((wDelta - 15) * 0.28));
-      if (m.idleAvg > 35) s -= Math.min(15, Math.round((m.idleAvg - 35) * 0.2));
-      if (m.idleJitter > 10) s -= Math.min(10, Math.round((m.idleJitter - 10) * 0.5));
-      if (m.lossPct > 0) s -= Math.min(20, m.lossPct * 2);
-      if (m.down >= 150 && m.singleDown > 0 && m.singleRatio < 40) s -= 8;
-      return Math.max(15, Math.min(100, s));
-    }
-
     function buildCopyPayload() {
       if (!latestRun) return "";
       const { m, diag } = latestRun;
@@ -1929,13 +2012,16 @@ export const SPEEDTEST_HTML = `<!doctype html>
       const planMbps = parsePlanMbps(currentPlan);
       const planNote = planMbps > 0 ? ("（达标率 " + Math.min(100, Math.round((m.down / planMbps) * 100)) + "%）") : "";
       const singleInfo = m.singleDown > 0 ? ("｜单线程 " + m.singleDown + " Mbps（占多线 " + m.singleRatio + "%）") : "";
-      const grade = calcGrade(m.worstLoadDelta ?? m.loadedDelta ?? 0);
+      const grade = calcGrade(m.worstLoadDelta ?? m.loadedDelta ?? 0, Boolean(m.loadedTimedOut));
       const score = calcScore(m, planMbps);
+      const loadDesc = m.loadedTimedOut
+        ? "负载探测超时（严重 Bufferbloat F 级，健康分 " + score + "/100）"
+        : "下载负载 +" + (m.dlLoadedDelta ?? m.loadedDelta) + " ms / 上传负载 +" + (m.ulLoadedDelta ?? 0) + " ms（Bufferbloat " + grade.letter + " 级，健康分 " + score + "/100）";
       const reportLines = [
         "请用 home-network-troubleshooter (WiFidoctor) 帮我分析下面在 speedtest.dayai.vip 测出的家庭网络数据（若未安装 Skill，请严格按：1.若你具备本机终端/只读命令执行能力且测速设备为本机，请先自动做一次纯只读、不改配置、不断网的本机快检——核查网卡协商100baseTX/1000baseT与接口错误帧Ierrs/Oerrs、Wi-Fi频段速率与DFS信道、系统代理与网络扩展/TUN、DNS耗时与IPv6黑洞、网关分段与三路对照Ping，或直接执行只读快检脚本 --quick，再结合下方数据与宽带套餐基准下结论；2.区分百兆或伪千兆网线/2.4G粘连/单流掉速/上行拥塞/代理分流，未核实光猫桥接和宽带账号前绝不建议改PPPoE；3.仅在无终端权限，或涉及物理操作/路由器后台调整时，退回「每次只给1个最低成本手动验证动作」）：",
         "- 设备与位置：" + dev + "｜" + m.room,
         "- 宽带套餐与痛点：" + currentPlan + planNote + "｜" + currentPain,
-        "- 国内实测：下载 " + m.down + " Mbps" + singleInfo + "｜上传 " + m.up + " Mbps｜空闲延迟 " + m.idleAvg + " ms（抖动 " + m.idleJitter + " ms，丢包 " + m.lossPct + "%）｜下载负载 +" + (m.dlLoadedDelta ?? m.loadedDelta) + " ms / 上传负载 +" + (m.ulLoadedDelta ?? 0) + " ms（Bufferbloat " + grade.letter + " 级，健康分 " + score + "/100）",
+        "- 国内实测：下载 " + m.down + " Mbps" + singleInfo + "｜上传 " + m.up + " Mbps｜空闲延迟 " + m.idleAvg + " ms（抖动 " + m.idleJitter + " ms，丢包 " + m.lossPct + "%）｜" + loadDesc,
         "- 自动诊断：" + diag.head,
       ];
       if (runs.length >= 2) {
@@ -1966,43 +2052,55 @@ export const SPEEDTEST_HTML = `<!doctype html>
       });
     });
 
-    // 4. speedtest.im-style Multi-CDN Download + Real Upload + Low-Latency Ping Engine
+    // 4. Multi-Origin Edge Download + Adblock-Resilient Upload + Cached-200 Ping Engine
     const OVERHEAD = 1.06;
     const PING_URLS = [
-      "https://lf3-cdn-tos.bytecdntp.com/",
       "https://cdn.npmmirror.com/packages/is-odd/3.0.1/is-odd-3.0.1.tgz",
+      "https://s4.zstatic.net/ajax/libs/normalize/8.0.1/normalize.min.css",
     ];
+    // 6 distinct origins to prevent HTTP/2 TCP connection coalescing
     const DL_WORKERS = [
       "https://lf3-cdn-tos.bytegoofy.com/obj/douyin-pc-client/7044145585217083655/releases/8293088/1.0.8/win32-ia32/douyin-v1.0.8-win32-ia32-douyin.exe",
-      "https://lf3-cdn-tos.bytegoofy.com/obj/douyin-pc-client/7044145585217083655/releases/8293088/1.0.8/win32-ia32/douyin-v1.0.8-win32-ia32-douyin.exe",
-      "https://gw.alipayobjects.com/os/volans-demo/93211a67-0eed-40ff-8a48-f6c137a88781/MiniProgramStudio-3.1.3.exe",
       "https://gw.alipayobjects.com/os/volans-demo/93211a67-0eed-40ff-8a48-f6c137a88781/MiniProgramStudio-3.1.3.exe",
       "https://cd.pddpic.com/android_dev/2024-06-26/06027b4121edcd1f106d992128a7124b.apk",
       "https://devtools.qiniu.com/linux/amd64/qrsctl",
       "https://cdn.npmmirror.com/packages/monaco-editor/0.52.2/monaco-editor-0.52.2.tgz",
-      "https://cdn.npmmirror.com/packages/echarts/5.6.0/echarts-5.6.0.tgz",
+      "https://s4.zstatic.net/ajax/libs/three.js/0.170.0/three.module.min.js",
     ];
+    // HTTP/1.1 domestic CORS upload target (4 parallel TCP streams; avoids adblock-poisoned tracking domains)
     const UP_URLS = [
       "https://mbd.baidu.com/ztbox?action=zpblog",
-      "https://vcs.zijieapi.com/vc/setting?aid=6383&pageId=6241",
       "https://mbd.baidu.com/ztbox?action=zpblog",
-      "https://vcs.zijieapi.com/vc/setting?aid=6383&pageId=6241",
+      "https://mbd.baidu.com/ztbox?action=zpblog",
+      "https://mbd.baidu.com/ztbox?action=zpblog",
     ];
     const FALLBACK_UP_URL = "https://speed.cloudflare.com/__up";
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     let activePingUrl = PING_URLS[0];
 
-    async function probePing() {
-      const t0 = performance.now();
-      const res = await fetch(activePingUrl, { cache: "no-store", mode: "cors" });
-      if (res.status >= 500) throw new Error("ping 5xx");
-      await res.arrayBuffer();
-      return performance.now() - t0;
+    async function probePing(parentSignal) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1400);
+      const onAbort = () => ctrl.abort();
+      if (parentSignal) {
+        if (parentSignal.aborted) { clearTimeout(timer); throw new Error("aborted"); }
+        parentSignal.addEventListener("abort", onAbort, { once: true });
+      }
+      try {
+        const t0 = performance.now();
+        const res = await fetch(activePingUrl, { cache: "no-store", mode: "cors", signal: ctrl.signal });
+        if (!res.ok) throw new Error("ping " + res.status);
+        await res.arrayBuffer();
+        return performance.now() - t0;
+      } finally {
+        clearTimeout(timer);
+        if (parentSignal) parentSignal.removeEventListener("abort", onAbort);
+      }
     }
 
     function calcStats(arr) {
-      if (!arr.length) return { min: 0, avg: 0, max: 0, jitter: 0 };
+      if (!arr.length) return { min: 0, avg: 0, max: 0, jitter: 0, count: 0 };
       const s = [...arr].sort((a, b) => a - b);
       const avg = s.reduce((a, b) => a + b, 0) / s.length;
       let diff = 0;
@@ -2012,6 +2110,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
         avg: +avg.toFixed(1),
         max: +s[s.length - 1].toFixed(1),
         jitter: +(arr.length > 1 ? diff / (arr.length - 1) : 0).toFixed(1),
+        count: arr.length,
       };
     }
 
@@ -2040,26 +2139,32 @@ export const SPEEDTEST_HTML = `<!doctype html>
       gaugeSpring.setTarget(target, { damping: 1.0, response: 0.28 });
     }
 
-    // Scrubbable 2-curve speedtest wave chart
+    // Real-time chronological dual-scale scrubbable speed wave (Single -> Multi -> Upload)
     const waveState = {
       domReady: false,
       svg: null,
-      dlPath: null,
+      singlePath: null,
+      multiPath: null,
       ulPath: null,
+      divMulti: null,
+      divUp: null,
       scrubLine: null,
-      dlDot: null,
-      ulDot: null,
-      dlCoords: [],
-      ulCoords: [],
-      dlVals: [],
-      ulVals: [],
+      activeDot: null,
+      points: [],
+      coords: [],
+      dlPeak: 10,
+      ulPeak: 10,
       activeIdx: 0,
-      count: 0,
       isScrubbing: false
     };
     const WAVE_W = 460, WAVE_H = 108, WAVE_PAD_L = 12, WAVE_PAD_R = 12, WAVE_PAD_T = 12, WAVE_PAD_B = 18;
     const WAVE_PLOT_W = WAVE_W - WAVE_PAD_L - WAVE_PAD_R;
     const WAVE_PLOT_H = WAVE_H - WAVE_PAD_T - WAVE_PAD_B;
+    const PHASE_META = {
+      single: { label: "单线程下载", color: "#38bdf8" },
+      multi: { label: "多线并发下载", color: "#2997ff" },
+      up: { label: "上行压测", color: "#30d158" }
+    };
 
     function initWaveDom() {
       const svg = document.getElementById("speedWaveSvg");
@@ -2075,73 +2180,104 @@ export const SPEEDTEST_HTML = `<!doctype html>
         const y = (WAVE_PAD_T + WAVE_PLOT_H * r).toFixed(1);
         svg.appendChild(mk("line", { x1: WAVE_PAD_L, x2: WAVE_W - WAVE_PAD_R, y1: y, y2: y, stroke: "rgba(255,255,255,0.07)" }));
       });
-      waveState.dlPath = mk("path", { fill: "none", stroke: "#2997ff", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" });
-      waveState.ulPath = mk("path", { fill: "none", stroke: "#30d158", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" });
+      waveState.divMulti = mk("line", { x1: -10, x2: -10, y1: WAVE_PAD_T, y2: WAVE_PAD_T + WAVE_PLOT_H, stroke: "rgba(56,189,248,0.28)", "stroke-dasharray": "3 3", "stroke-width": "1" });
+      waveState.divUp = mk("line", { x1: -10, x2: -10, y1: WAVE_PAD_T, y2: WAVE_PAD_T + WAVE_PLOT_H, stroke: "rgba(48,209,88,0.34)", "stroke-dasharray": "3 3", "stroke-width": "1" });
+      waveState.singlePath = mk("path", { fill: "none", stroke: "#38bdf8", "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round" });
+      waveState.multiPath = mk("path", { fill: "none", stroke: "#2997ff", "stroke-width": "2.6", "stroke-linecap": "round", "stroke-linejoin": "round" });
+      waveState.ulPath = mk("path", { fill: "none", stroke: "#30d158", "stroke-width": "2.6", "stroke-linecap": "round", "stroke-linejoin": "round" });
       waveState.scrubLine = mk("line", { x1: WAVE_PAD_L, x2: WAVE_PAD_L, y1: WAVE_PAD_T, y2: WAVE_PAD_T + WAVE_PLOT_H, stroke: "rgba(255,255,255,0.45)", "stroke-width": "1.2" });
-      waveState.dlDot = mk("circle", { cx: WAVE_PAD_L, cy: WAVE_PAD_T, r: "4", fill: "#2997ff", stroke: "#07090e", "stroke-width": "2" });
-      waveState.ulDot = mk("circle", { cx: WAVE_PAD_L, cy: WAVE_PAD_T, r: "4", fill: "#30d158", stroke: "#07090e", "stroke-width": "2" });
-      svg.append(waveState.dlPath, waveState.ulPath, waveState.scrubLine, waveState.dlDot, waveState.ulDot);
+      waveState.activeDot = mk("circle", { cx: WAVE_PAD_L, cy: WAVE_PAD_T + WAVE_PLOT_H, r: "4.5", fill: "#2997ff", stroke: "#07090e", "stroke-width": "2" });
+      svg.append(waveState.divMulti, waveState.divUp, waveState.singlePath, waveState.multiPath, waveState.ulPath, waveState.scrubLine, waveState.activeDot);
       waveState.svg = svg;
       waveState.domReady = true;
     }
 
     function updateWaveScrubUI() {
-      if (!waveState.domReady || waveState.count < 2) return;
-      const idx = clamp(Math.round(waveState.activeIdx), 0, waveState.count - 1);
-      const px = (WAVE_PAD_L + (idx / Math.max(1, waveState.count - 1)) * WAVE_PLOT_W).toFixed(1);
-      waveState.scrubLine.setAttribute("x1", px);
-      waveState.scrubLine.setAttribute("x2", px);
-      waveState.scrubLine.setAttribute("stroke", waveState.isScrubbing ? "rgba(255,255,255,0.78)" : "rgba(255,255,255,0.3)");
-      if (waveState.dlCoords[idx]) {
-        waveState.dlDot.setAttribute("cx", px);
-        waveState.dlDot.setAttribute("cy", waveState.dlCoords[idx].toFixed(1));
-      }
-      if (waveState.ulCoords[idx]) {
-        waveState.ulDot.setAttribute("cx", px);
-        waveState.ulDot.setAttribute("cy", waveState.ulCoords[idx].toFixed(1));
-      }
-      const dlv = waveState.dlVals[idx] !== undefined ? waveState.dlVals[idx].toFixed(1) : "--";
-      const ulv = waveState.ulVals[idx] !== undefined ? waveState.ulVals[idx].toFixed(1) : "--";
-      const pct = Math.round((idx / Math.max(1, waveState.count - 1)) * 100);
-      document.getElementById("waveScrubText").innerHTML = "过程进度 <strong>" + pct + "%</strong> · 下载 <strong>" + dlv + "</strong> / 上传 <strong>" + ulv + " Mbps</strong>";
+      const n = waveState.points.length;
+      if (!waveState.domReady || n < 2) return;
+      const idx = clamp(Math.round(waveState.activeIdx), 0, n - 1);
+      const pt = waveState.points[idx];
+      const coord = waveState.coords[idx];
+      if (!pt || !coord) return;
+      const meta = PHASE_META[pt.phase] || PHASE_META.multi;
+      waveState.scrubLine.setAttribute("x1", coord.x.toFixed(1));
+      waveState.scrubLine.setAttribute("x2", coord.x.toFixed(1));
+      waveState.scrubLine.setAttribute("stroke", waveState.isScrubbing ? "rgba(255,255,255,0.8)" : "rgba(255,255,255,0.28)");
+      waveState.activeDot.setAttribute("cx", coord.x.toFixed(1));
+      waveState.activeDot.setAttribute("cy", coord.y.toFixed(1));
+      waveState.activeDot.setAttribute("fill", meta.color);
+      const scaleNote = waveState.ulPeak > 0 && waveState.points.some((p) => p.phase === "up")
+        ? (" · 标尺 下行峰 " + Math.round(waveState.dlPeak) + "M / 上行峰 " + Math.round(waveState.ulPeak) + "M")
+        : "";
+      document.getElementById("waveScrubText").innerHTML =
+        meta.label + " <strong>" + pt.mbps.toFixed(1) + " Mbps</strong>" + scaleNote;
     }
 
-    function resampleWave(arr, n) {
-      if (!arr || !arr.length) return new Array(n).fill(0);
-      if (arr.length === 1) return new Array(n).fill(arr[0]);
-      const out = [];
-      for (let i = 0; i < n; i++) {
-        const pos = (i / (n - 1)) * (arr.length - 1);
-        const lo = Math.floor(pos);
-        const hi = Math.min(arr.length - 1, lo + 1);
-        const frac = pos - lo;
-        out.push(arr[lo] + (arr[hi] - arr[lo]) * frac);
-      }
-      return out;
-    }
-
-    function renderSpeedWave(dlArr, ulArr) {
+    function renderChronoWave(points) {
       const box = document.getElementById("speedWaveBox");
       if (!box) return;
       initWaveDom();
-      const N = 22;
-      const dlVals = resampleWave(dlArr, N);
-      const ulVals = resampleWave(ulArr, N);
-      const peak = Math.max(10, ...dlVals, ...ulVals) * 1.12;
-      const toY = (v) => WAVE_PAD_T + WAVE_PLOT_H - clamp(v / peak, 0, 1) * WAVE_PLOT_H;
-      const toX = (i) => WAVE_PAD_L + (i / (N - 1)) * WAVE_PLOT_W;
-
-      waveState.dlVals = dlVals;
-      waveState.ulVals = ulVals;
-      waveState.dlCoords = dlVals.map(toY);
-      waveState.ulCoords = ulVals.map(toY);
-      waveState.count = N;
-      waveState.activeIdx = N - 1;
-
-      const makeD = (ys) => ys.map((y, i) => (i === 0 ? "M" : " L") + toX(i).toFixed(1) + " " + y.toFixed(1)).join("");
-      waveState.dlPath.setAttribute("d", makeD(waveState.dlCoords));
-      waveState.ulPath.setAttribute("d", makeD(waveState.ulCoords));
       box.hidden = false;
+      const n = points.length;
+      if (n < 2) {
+        waveState.singlePath.setAttribute("d", "");
+        waveState.multiPath.setAttribute("d", "");
+        waveState.ulPath.setAttribute("d", "");
+        waveState.divMulti.setAttribute("x1", "-10");
+        waveState.divMulti.setAttribute("x2", "-10");
+        waveState.divUp.setAttribute("x1", "-10");
+        waveState.divUp.setAttribute("x2", "-10");
+        return;
+      }
+      const dlVals = points.filter((p) => p.phase !== "up").map((p) => p.mbps);
+      const ulVals = points.filter((p) => p.phase === "up").map((p) => p.mbps);
+      const dlPeak = Math.max(10, ...dlVals) * 1.12;
+      const ulPeak = Math.max(5, ...(ulVals.length ? ulVals : [10])) * 1.15;
+      const toX = (i) => WAVE_PAD_L + (i / Math.max(1, n - 1)) * WAVE_PLOT_W;
+      const toY = (pt) => {
+        const denom = pt.phase === "up" ? ulPeak : dlPeak;
+        return WAVE_PAD_T + WAVE_PLOT_H - clamp(pt.mbps / denom, 0, 1) * WAVE_PLOT_H;
+      };
+      const coords = points.map((pt, i) => ({ x: toX(i), y: toY(pt), phase: pt.phase }));
+      const buildSeg = (targetPhase, bridgePrev) => {
+        let d = "";
+        let started = false;
+        for (let i = 0; i < coords.length; i++) {
+          if (coords[i].phase === targetPhase) {
+            if (!started) {
+              if (bridgePrev && i > 0 && coords[i - 1].phase !== "up") {
+                d += "M" + coords[i - 1].x.toFixed(1) + " " + coords[i - 1].y.toFixed(1) + " L" + coords[i].x.toFixed(1) + " " + coords[i].y.toFixed(1);
+              } else {
+                d += "M" + coords[i].x.toFixed(1) + " " + coords[i].y.toFixed(1);
+              }
+              started = true;
+            } else {
+              d += " L" + coords[i].x.toFixed(1) + " " + coords[i].y.toFixed(1);
+            }
+          }
+        }
+        return d;
+      };
+
+      const firstMulti = coords.findIndex((c) => c.phase === "multi");
+      const firstUp = coords.findIndex((c) => c.phase === "up");
+      const setDiv = (el, idx) => {
+        const x = idx > 0 ? coords[idx].x.toFixed(1) : "-10";
+        el.setAttribute("x1", x);
+        el.setAttribute("x2", x);
+      };
+      setDiv(waveState.divMulti, firstMulti);
+      setDiv(waveState.divUp, firstUp);
+
+      waveState.singlePath.setAttribute("d", buildSeg("single", false));
+      waveState.multiPath.setAttribute("d", buildSeg("multi", true));
+      waveState.ulPath.setAttribute("d", buildSeg("up", false));
+
+      waveState.points = points;
+      waveState.coords = coords;
+      waveState.dlPeak = dlPeak / 1.12;
+      waveState.ulPeak = ulVals.length ? (ulPeak / 1.15) : 0;
+      if (!waveState.isScrubbing) waveState.activeIdx = n - 1;
       updateWaveScrubUI();
     }
 
@@ -2150,12 +2286,12 @@ export const SPEEDTEST_HTML = `<!doctype html>
       if (!area) return;
       let pid = null;
       function scrubX(clientX) {
-        if (!waveState.svg || waveState.count < 2) return;
+        if (!waveState.svg || waveState.points.length < 2) return;
         const rect = waveState.svg.getBoundingClientRect();
         if (!rect.width) return;
         const sx = ((clientX - rect.left) / rect.width) * WAVE_W;
         const ratio = clamp((sx - WAVE_PAD_L) / WAVE_PLOT_W, 0, 1);
-        waveState.activeIdx = Math.round(ratio * (waveState.count - 1));
+        waveState.activeIdx = Math.round(ratio * (waveState.points.length - 1));
         updateWaveScrubUI();
       }
       area.addEventListener("pointerdown", (e) => {
@@ -2177,7 +2313,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
     })();
 
     async function runIdlePing() {
-      // Pick responsive domestic edge ping target first
+      activePingUrl = PING_URLS[0];
       try {
         await probePing();
       } catch (_) {
@@ -2190,70 +2326,88 @@ export const SPEEDTEST_HTML = `<!doctype html>
           const ms = await probePing();
           if (i > 0) pings.push(ms);
         } catch (_) {
+          if (i === 0 && activePingUrl === PING_URLS[0]) activePingUrl = PING_URLS[1];
           if (i > 0) lost += 1;
         }
         progFill.style.width = (8 + i * 2) + "%";
         await sleep(30);
       }
-      return { stats: calcStats(pings), lossPct: Math.round((lost / 5) * 100) };
+      const lossPct = Math.round((lost / 5) * 100);
+      return { stats: calcStats(pings), lossPct, offline: pings.length === 0 && lossPct === 100 };
     }
 
-    async function runDownload() {
+    async function runDownload(liveTimeline, precise) {
       const controller = new AbortController();
-      const totalMs = 2800;
-      const singleWarmupMs = 250;
-      const singleEndMs = 950;
-      const multiWarmupMs = 1250;
+      const singleTargetMs = precise ? 2400 : 1150;
+      const singleWarmupMs = precise ? 350 : 250;
+      const singleMaxWaitMs = precise ? 3200 : 1650;
+      const multiDurMs = precise ? 4500 : 1950;
+      const multiWarmupMs = 300;
       const tStart = performance.now();
+      let firstByteAt = null;
       let singleWarmupAt = null;
       let singleEndAt = null;
       let singleCountedBytes = 0;
+      let multiStartAt = null;
       let multiWarmupAt = null;
       let multiCountedBytes = 0;
       let allBytes = 0;
-      let singleDone = false;
+      let phase = "single";
       let singleDown = 0;
       let running = true;
-      const samples = []; // { t, bytes }
+      const samples = [];
       const loadedPings = [];
-      const wave = [];
       let loadPinger = null;
+      let multiTimer = null;
+      let endTimer = null;
+
+      function finalizeSingle(now) {
+        if (phase !== "single") return;
+        phase = "multi";
+        multiStartAt = now;
+        if (singleCountedBytes > 0) {
+          const sec1 = Math.max(0.25, ((singleEndAt || now) - (singleWarmupAt || (firstByteAt || tStart) + singleWarmupMs)) / 1000);
+          singleDown = +((singleCountedBytes * 8 * OVERHEAD) / (sec1 * 1e6)).toFixed(1);
+        }
+      }
 
       function recordBytes(len, now) {
         allBytes += len;
-        if (!singleDone && now - tStart < singleEndMs) {
-          if (now - tStart >= singleWarmupMs) {
+        if (firstByteAt === null) {
+          firstByteAt = now;
+          // Anchor single-stream duration from TTFB so TLS handshake never eats sampling window
+          if (multiTimer) {
+            clearTimeout(multiTimer);
+            const remainSingle = Math.max(250, singleTargetMs);
+            multiTimer = setTimeout(launchMultiPhase, remainSingle);
+          }
+        }
+        if (phase === "single") {
+          if (now - firstByteAt >= singleWarmupMs) {
             if (singleWarmupAt === null) singleWarmupAt = now;
             singleCountedBytes += len;
             singleEndAt = now;
           }
-        } else if (now - tStart >= multiWarmupMs) {
+        } else if (multiStartAt !== null && now - multiStartAt >= multiWarmupMs) {
           if (multiWarmupAt === null) multiWarmupAt = now;
           multiCountedBytes += len;
         }
       }
 
-      function finalizeSingle(now) {
-        if (singleDone) return;
-        singleDone = true;
-        if (singleCountedBytes > 0) {
-          const sec1 = Math.max(0.25, ((singleEndAt || now) - (singleWarmupAt || tStart + singleWarmupMs)) / 1000);
-          singleDown = +((singleCountedBytes * 8 * OVERHEAD) / (sec1 * 1e6)).toFixed(1);
-        }
-      }
-
+      const estTotalMs = singleTargetMs + multiDurMs + 200;
       const uiTicker = setInterval(() => {
         if (!running) return;
         const now = performance.now();
         samples.push({ t: now, bytes: allBytes });
-        while (samples.length > 2 && now - samples[0].t > 1000) samples.shift();
+        while (samples.length > 2 && now - samples[0].t > 900) samples.shift();
         if (samples.length >= 2) {
-          const spanSec = Math.max(0.25, (now - samples[0].t) / 1000);
+          const spanSec = Math.max(0.22, (now - samples[0].t) / 1000);
           const mbps = ((allBytes - samples[0].bytes) * 8 * OVERHEAD) / (spanSec * 1e6);
-          wave.push(mbps);
+          liveTimeline.push({ phase: phase, mbps: mbps });
+          renderChronoWave(liveTimeline);
           setGaugeSmooth(mbps, false);
         }
-        progFill.style.width = Math.min(68, 20 + Math.round(((now - tStart) / totalMs) * 48)) + "%";
+        progFill.style.width = Math.min(68, 20 + Math.round(((now - tStart) / estTotalMs) * 48)) + "%";
       }, 120);
 
       async function worker(url) {
@@ -2275,7 +2429,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
       }
 
       async function singleLeader() {
-        const candidates = [DL_WORKERS[0], DL_WORKERS[2], DL_WORKERS[6]];
+        const candidates = [DL_WORKERS[0], DL_WORKERS[1], DL_WORKERS[4]];
         for (const url of candidates) {
           if (!running) break;
           let gotData = false;
@@ -2299,26 +2453,34 @@ export const SPEEDTEST_HTML = `<!doctype html>
         }
       }
 
+      let resolveMulti = null;
+      const multiTask = new Promise((r) => { resolveMulti = r; });
+
+      function stopAll() {
+        clearTimeout(multiTimer);
+        clearTimeout(endTimer);
+        running = false;
+        finalizeSingle(performance.now());
+        controller.abort();
+        if (resolveMulti) resolveMulti();
+      }
+
+      function launchMultiPhase() {
+        if (!running || phase !== "single") return;
+        finalizeSingle(performance.now());
+        gaugeSub.textContent = "[" + currentRoom + "] 2/3 正在拉满多线下载与负载延迟...";
+        loadPinger = setInterval(async () => {
+          if (!running) return;
+          try { loadedPings.push(await probePing(controller.signal)); } catch (_) {}
+        }, 300);
+        endTimer = setTimeout(stopAll, multiDurMs);
+        Promise.all(DL_WORKERS.slice(1).map((u) => worker(u))).then(() => {
+          if (!running && resolveMulti) resolveMulti();
+        });
+      }
+
       const singleTask = singleLeader();
-      const multiTask = new Promise((resolve) => {
-        const multiStarter = setTimeout(() => {
-          finalizeSingle(performance.now());
-          if (!running) { resolve(); return; }
-          gaugeSub.textContent = "[" + currentRoom + "] 2/3 正在拉满多线下载与负载延迟...";
-          loadPinger = setInterval(async () => {
-            if (!running) return;
-            try { loadedPings.push(await probePing()); } catch (_) {}
-          }, 300);
-          Promise.all(DL_WORKERS.slice(1).map((u) => worker(u))).then(resolve);
-        }, singleEndMs);
-        setTimeout(() => {
-          clearTimeout(multiStarter);
-          running = false;
-          finalizeSingle(performance.now());
-          controller.abort();
-          resolve();
-        }, totalMs);
-      });
+      multiTimer = setTimeout(launchMultiPhase, singleMaxWaitMs);
 
       await Promise.all([singleTask, multiTask]);
       if (loadPinger) clearInterval(loadPinger);
@@ -2326,22 +2488,22 @@ export const SPEEDTEST_HTML = `<!doctype html>
 
       if (multiCountedBytes === 0 && allBytes > 0) {
         multiCountedBytes = allBytes;
-        multiWarmupAt = tStart;
+        multiWarmupAt = firstByteAt || tStart;
       }
-      const sec = Math.max(0.4, (performance.now() - (multiWarmupAt || tStart + multiWarmupMs)) / 1000);
+      const sec = Math.max(0.4, (performance.now() - (multiWarmupAt || (multiStartAt || tStart) + multiWarmupMs)) / 1000);
       return {
-        mbps: +((multiCountedBytes * 8 * OVERHEAD) / (sec * 1e6)).toFixed(1),
+        mbps: allBytes > 0 ? +((multiCountedBytes * 8 * OVERHEAD) / (sec * 1e6)).toFixed(1) : 0,
         singleDown,
         loaded: calcStats(loadedPings),
-        wave: wave,
+        loadedCount: loadedPings.length,
       };
     }
 
-    // Lazy-allocate 512 KB incompressible random blob only when upload starts (zero page-load overhead)
+    // Lazy-allocate 256 KB incompressible random blob only when upload starts (fast ACK + zero page-load overhead)
     let cachedUpBlob = null;
     function getUpBlob() {
       if (cachedUpBlob) return cachedUpBlob;
-      const upRaw = new Uint8Array(512 * 1024);
+      const upRaw = new Uint8Array(256 * 1024);
       for (let off = 0; off < upRaw.length; off += 65536) {
         crypto.getRandomValues(upRaw.subarray(off, off + 65536));
       }
@@ -2349,13 +2511,15 @@ export const SPEEDTEST_HTML = `<!doctype html>
       return cachedUpBlob;
     }
 
-    async function runUpload() {
-      const totalMs = 2200;
+    async function runUpload(liveTimeline, precise) {
+      const controller = new AbortController();
+      const totalMs = precise ? 3800 : 2200;
       const warmupMs = 300;
       const tStart = performance.now();
       let warmupAt = null;
-      let countedBytes = 0;
-      let allBytes = 0;
+      let ackedBytes = 0;
+      let countedAckedBytes = 0;
+      let inflightBytes = 0;
       let running = true;
       const xhrs = new Set();
       const samples = [];
@@ -2363,19 +2527,21 @@ export const SPEEDTEST_HTML = `<!doctype html>
 
       const upLoadPinger = setInterval(async () => {
         if (!running) return;
-        try { upLoadedPings.push(await probePing()); } catch (_) {}
+        try { upLoadedPings.push(await probePing(controller.signal)); } catch (_) {}
       }, 320);
 
-      const wave = [];
       const uiTicker = setInterval(() => {
         if (!running) return;
         const now = performance.now();
-        samples.push({ t: now, bytes: allBytes });
-        while (samples.length > 2 && now - samples[0].t > 1000) samples.shift();
+        // Display acked bytes + conservatively capped in-flight progress (avoids SO_SNDBUF burst spike)
+        const curTotal = ackedBytes + Math.min(inflightBytes, 256 * 1024);
+        samples.push({ t: now, bytes: curTotal });
+        while (samples.length > 2 && now - samples[0].t > 900) samples.shift();
         if (samples.length >= 2) {
           const spanSec = Math.max(0.2, (now - samples[0].t) / 1000);
-          const mbps = ((allBytes - samples[0].bytes) * 8 * OVERHEAD) / (spanSec * 1e6);
-          wave.push(mbps);
+          const mbps = ((curTotal - samples[0].bytes) * 8 * OVERHEAD) / (spanSec * 1e6);
+          liveTimeline.push({ phase: "up", mbps: mbps });
+          renderChronoWave(liveTimeline);
           setGaugeSmooth(mbps, false);
         }
         progFill.style.width = Math.min(98, 70 + Math.round(((now - tStart) / totalMs) * 28)) + "%";
@@ -2383,32 +2549,45 @@ export const SPEEDTEST_HTML = `<!doctype html>
 
       function sendOne(url) {
         return new Promise((resolve) => {
-          if (!running) { resolve(); return; }
+          if (!running) { resolve(false); return; }
+          const blob = getUpBlob();
           const xhr = new XMLHttpRequest();
           xhrs.add(xhr);
-          let prev = 0;
+          let localLoaded = 0;
           xhr.open("POST", url, true);
           xhr.setRequestHeader("Content-Type", "text/plain");
           xhr.upload.onprogress = (ev) => {
             if (!running) return;
-            const delta = Math.max(0, ev.loaded - prev);
-            prev = ev.loaded;
-            allBytes += delta;
-            const now = performance.now();
-            if (now - tStart >= warmupMs) {
-              if (warmupAt === null) warmupAt = now;
-              countedBytes += delta;
-            }
+            const delta = Math.max(0, ev.loaded - localLoaded);
+            localLoaded = ev.loaded;
+            inflightBytes += delta;
           };
-          xhr.onload = () => { xhrs.delete(xhr); resolve(xhr.status >= 200 && xhr.status < 400); };
-          xhr.onerror = () => { xhrs.delete(xhr); resolve(false); };
-          xhr.onabort = () => { xhrs.delete(xhr); resolve(false); };
-          xhr.send(getUpBlob());
+          const cleanupXhr = () => {
+            inflightBytes = Math.max(0, inflightBytes - localLoaded);
+            xhrs.delete(xhr);
+          };
+          xhr.onload = () => {
+            cleanupXhr();
+            const ok = xhr.status >= 200 && xhr.status < 400;
+            if (ok) {
+              const now = performance.now();
+              ackedBytes += blob.size;
+              if (now - tStart >= warmupMs) {
+                if (warmupAt === null) warmupAt = now;
+                countedAckedBytes += blob.size;
+              }
+            }
+            resolve(ok);
+          };
+          xhr.onerror = () => { cleanupXhr(); resolve(false); };
+          xhr.onabort = () => { cleanupXhr(); resolve(false); };
+          xhr.send(blob);
         });
       }
 
       const stopPromise = sleep(totalMs).then(() => {
         running = false;
+        controller.abort();
         xhrs.forEach((x) => { try { x.abort(); } catch (_) {} });
       });
 
@@ -2435,168 +2614,23 @@ export const SPEEDTEST_HTML = `<!doctype html>
       clearInterval(upLoadPinger);
       clearInterval(uiTicker);
 
-      if (countedBytes === 0 && allBytes > 0) {
-        countedBytes = allBytes;
+      if (countedAckedBytes === 0 && ackedBytes > 0) {
+        countedAckedBytes = ackedBytes;
         warmupAt = tStart;
       }
       const sec = Math.max(0.35, (performance.now() - (warmupAt || tStart + warmupMs)) / 1000);
       return {
-        mbps: +((countedBytes * 8 * OVERHEAD) / (sec * 1e6)).toFixed(1),
+        mbps: ackedBytes > 0 ? +((countedAckedBytes * 8 * OVERHEAD) / (sec * 1e6)).toFixed(1) : 0,
         loaded: calcStats(upLoadedPings),
-        wave: wave,
+        loadedCount: upLoadedPings.length,
       };
     }
 
-    // 5. Interpretation + Plan Attainment + Natural Next-Step Guidance
-    function interpret(m) {
-      const proxy = (metaInfo.country && metaInfo.country !== "CN") || PROXY_AS_RE.test(metaInfo.asOrganization || "");
-      const dlDelta = m.dlLoadedDelta ?? m.loadedDelta ?? 0;
-      const ulDelta = m.ulLoadedDelta ?? 0;
-      const delta = m.worstLoadDelta ?? Math.max(dlDelta, ulDelta);
-      const planMbps = parsePlanMbps(currentPlan);
-      const planPct = planMbps > 0 ? Math.min(100, Math.round((m.down / planMbps) * 100)) : 0;
-
-      if (m.down <= 0 || m.lossPct >= 30) {
-        return {
-          tag: "blocked",
-          level: "bad",
-          lamp: "🔴 测速异常",
-          head: "连接不稳定或测速流被拦截",
-          desc: "未能完成完整测速（丢包率 " + m.lossPct + "%），常见于极弱信号死角或代理/广告拦截规则误杀。",
-          bridgeTitle: "为什么还没定位到具体哪台设备卡？",
-          bridgeWhy: "浏览器只能测到“能通不能通”，看不到是代理拦截了流量还是 Wi-Fi 丢包。",
-          steps: [
-            "先检查是否开启了全局代理或广告屏蔽插件，暂时关闭后原地再测一次。",
-            "点下方「复制测速结果发给 AI 深查」，让 WiFidoctor Skill 帮你查本机网络与网关连通性。"
-          ]
-        };
-      }
-      if (m.down < 15 || m.idleAvg >= 150) {
-        return {
-          tag: "weak",
-          level: "bad",
-          lamp: "🔴 明显卡顿",
-          head: "信号死角或严重拥塞（下载 " + m.down + " Mbps / 上传 " + m.up + " Mbps）",
-          desc: "在「" + m.room + "」这个速率下，刷视频、开会或手游都会明显转圈掉线。",
-          bridgeTitle: "怎么 10 秒分清是「房间信号差」还是「宽带坏了」？",
-          bridgeWhy: "单靠一个点位的数据还不能判断问题出在卧室穿墙，还是整条宽带出了问题。",
-          steps: [
-            isMobile
-              ? "站在「" + m.room + "」关掉 Wi-Fi 切 5G 试刷 10 秒，并点「换个房间再测对比」去客厅测一次。"
-              : "先把电脑移近主路由或插网线复测一次，看看速度是否立刻恢复。",
-            "对比完如果还是慢，点下方「复制测速结果发给 AI 深查」，由 AI 引导做分段定位。"
-          ]
-        };
-      }
-      if (m.down >= 88 && m.down <= 99 && (planMbps === 0 || planMbps >= 200)) {
-        return {
-          tag: "cap100",
-          level: "warn",
-          lamp: "🟡 疑似百兆墙",
-          head: "速度精准锁死在 ~94 Mbps（高度疑似百兆网线或百兆口）",
-          desc: "实测下载 " + m.down + " Mbps、上传 " + m.up + " Mbps。这是 4 芯网线或光猫百兆口（LAN2–4）最典型的特征。",
-          bridgeTitle: "为什么网页看得出“卡 94M”，但不能直接帮你实锤？",
-          bridgeWhy: "网页看不到网卡底层协商速率（是不是 100baseTX），也看不到是光猫口还是网线的问题。",
-          steps: [
-            "先看一眼主路由插在光猫的「千兆口 / LAN1」还是百兆口，以及网线水晶头是否 8 芯完整。",
-            "点下方「复制测速结果发给 AI 深查」（或在电脑端跑第 4 屏的 30 秒脚本），10 秒就能直接确认是不是 100baseTX。"
-          ]
-        };
-      }
-      if (delta >= 70 || m.idleJitter >= 20 || (m.up > 0 && m.up < 6)) {
-        const upCulprit = ulDelta >= 70 && ulDelta > dlDelta;
-        return {
-          tag: "bloat",
-          level: "bad",
-          lamp: "🔴 排队拥塞",
-          head: (upCulprit ? "上传阶段" : "高负载") + "延迟暴涨 +" + delta + " ms（Bufferbloat 排队卡顿）",
-          desc: "下载 " + m.down + " Mbps / 上传 " + m.up + " Mbps（下载负载 +" + dlDelta + "ms / 上传负载 +" + ulDelta + "ms）。这就是游戏 460ms、会议卡死的元凶。",
-          bridgeTitle: "明明下载不慢，为什么打游戏和开会还是卡？",
-          bridgeWhy: "家用宽带上行通常只有 30–50 Mbps，只要有一台设备在传文件，就会把全屋排队拖垮。",
-          steps: [
-            "先检查家里有没有设备正在上传 iCloud 相册、网盘或 NAS 备份，暂停后原地再测一次。",
-            "如果暂停后依然高抖动，点下方「复制测速结果发给 AI 深查」，让 WiFidoctor Skill 查路由器 QoS/SQM 或代理分流。"
-          ]
-        };
-      }
-      if (isMobile && m.down <= 68 && (planMbps === 0 || planMbps >= 100)) {
-        return {
-          tag: "wifi24",
-          level: "warn",
-          lamp: "🟡 疑似 2.4GHz",
-          head: "手机在「" + m.room + "」仅跑 " + m.down + " Mbps，疑似粘在 2.4GHz 或穿墙衰减",
-          desc: "下载 " + m.down + " Mbps / 上传 " + m.up + " Mbps。双频合一穿墙后，手机极易掉到 2.4GHz 或死连客厅主路由不肯漫游。",
-          bridgeTitle: "怎么不花钱先验证是不是“手机粘连”？",
-          bridgeWhy: "很多手机（尤其 iPhone）到卧室后仍死死连着客厅路由器，网页没法直接帮你切频段。",
-          steps: [
-            "站在「" + m.room + "」把手机 Wi-Fi 关掉等 3 秒再打开，然后点「再测一次」看速度有没有翻倍。",
-            "如果依然只有几十兆，点下方「换个房间再测对比」去客厅测一次，再点「复制测速结果发给 AI 深查」判断是否要拆双频合一。"
-          ]
-        };
-      }
-      if (m.down >= 150 && m.singleDown > 0 && m.singleRatio < 35) {
-        return {
-          tag: "single_drop",
-          level: "warn",
-          lamp: "🟡 单流掉速",
-          head: "多线程跑满 " + m.down + " Mbps，但单线程跌到 " + m.singleDown + " Mbps（仅占 " + m.singleRatio + "%）",
-          desc: "跑分看着高但单连接看剧/加载慢，几乎实锤链路微丢包、伪千兆网卡错误帧（Ierrs/Oerrs）、Windows TCP 调优被禁或单流限速。",
-          bridgeTitle: "为什么多线程很高、单线程却很慢？",
-          bridgeWhy: "哪怕只有千分之一丢包或接触不良错误帧，都会把单条 TCP 流窗口打回谷底，靠多连接才勉强撑高总跑分。",
-          steps: [
-            "点下方「复制测速结果发给 AI 深查」，让本地快检直接核对接口错误帧（Ierrs/Oerrs）和 Windows TCP Auto-Tuning 状态。",
-            "若使用 Type-C 扩展坞或较老网线，可临时拔插或换线后原地复测对比单线程占比。"
-          ]
-        };
-      }
-      if (planMbps >= 300 && planPct < 45) {
-        return {
-          tag: "plan_low",
-          level: "warn",
-          lamp: "🟡 套餐未跑满 (" + planPct + "%)",
-          head: planMbps + "M 宽带实测仅 " + m.down + " Mbps（达标率 " + planPct + "%）",
-          desc: "虽然刷普通视频够用，但相对你的 " + planMbps + "M 套餐明显缩水（上传 " + m.up + " Mbps），常见于无线回程折半、80/160MHz 频宽或网线/端口降速。",
-          bridgeTitle: "怎么区分是「手机/Wi-Fi 无线天花板」还是「路由器/光猫没跑满」？",
-          bridgeWhy: "千兆宽带隔一堵墙 Wi-Fi 跑到 200–450M 常见，但如果站在主路由旁仍不到套餐一半，就要查链路协商了。",
-          steps: [
-            isMobile
-              ? "走到主路由旁 1 米内再点「再测一次」，确认贴脸 Wi-Fi 能跑多少。"
-              : "点下方「复制测速结果发给 AI 深查」，自动跑本机只读快检核对物理协商、Wi-Fi 频宽与代理分流。",
-            "若贴脸仍跑不满，检查路由 WAN 口协商与光猫千兆口。"
-          ]
-        };
-      }
-      const planTag = planMbps > 0
-        ? (planPct >= 75 ? ("🟢 套餐满速 (" + planPct + "%)") : ("🟢 体验流畅 (" + planPct + "%)"))
-        : "🟢 速度达标";
-      const planDesc = planMbps > 0 ? ("（达 " + planMbps + "M 套餐的 " + planPct + "%）") : "";
-      return {
-        tag: "ok",
-        level: "good",
-        lamp: planTag,
-        head: "当前网络表现良好（下载 " + m.down + " Mbps" + planDesc + " / 上传 " + m.up + " Mbps）",
-        desc: "在「" + m.room + "」测得空闲延迟 " + m.idleAvg + " ms、下载/上传负载增幅 +" + dlDelta + "/+" + ulDelta + " ms，足以流畅支持 4K 视频、会议与手游" + (proxy ? "（检测到上方有代理开启，已自动绕开测量）" : "") + "。",
-        bridgeTitle: "测速正常但平时还是觉得卡？可能是以下 2 种局部问题",
-        bridgeWhy: "整体带宽健康时，卡顿往往只出现在特定房间，或者特定软件（如 NAS / 远程桌面 / 个别海外站点）。",
-        steps: [
-          "如果是卧室/卫生间卡：点「换个房间再测对比」，到卡顿房间再按一次就能看出掉速比例。",
-          "如果只有某个软件或内网 NAS 卡：点下方「复制测速结果发给 AI 深查」，查 DNS、IPv6 黑洞与 QUIC/代理规则。"
-        ]
-      };
-    }
-
+    // 5. Render Scenes, History, Verdict & Canvas Share Card
     function renderScenes(m) {
-      const wDelta = m.worstLoadDelta ?? m.loadedDelta ?? 0;
-      const items = [
-        { name: "刷视频", ok: m.down >= 20 && m.lossPct < 5, warn: m.down >= 8 },
-        { name: "4K/投屏", ok: m.down >= 50 && m.idleJitter < 18, warn: m.down >= 25 },
-        { name: "会议", ok: m.up >= 10 && wDelta < 55 && m.lossPct < 3, warn: m.up >= 3 && wDelta < 100 },
-        { name: "手游", ok: m.idleJitter < 12 && wDelta < 45 && m.lossPct === 0, warn: m.idleJitter < 22 && wDelta < 85 },
-      ];
+      const items = evaluateScenes(m);
       document.getElementById("sceneRow").innerHTML = items.map((it) => {
-        const cls = it.ok ? "good" : (it.warn ? "warn" : "bad");
-        const txt = it.ok ? "流畅" : (it.warn ? "勉强" : "易卡");
-        return '<span class="sc-pill ' + cls + '">' + it.name + '·' + txt + '</span>';
+        return '<span class="sc-pill ' + it.level + '">' + it.name + '·' + it.text + '</span>';
       }).join("");
     }
 
@@ -2637,9 +2671,9 @@ export const SPEEDTEST_HTML = `<!doctype html>
     renderCompare();
 
     function renderVerdict(m) {
-      const diag = interpret(m);
+      const diag = interpret(m, { isMobile, currentPlan, metaInfo });
       const planMbps = parsePlanMbps(currentPlan);
-      const grade = calcGrade(m.worstLoadDelta ?? m.loadedDelta ?? 0);
+      const grade = calcGrade(m.worstLoadDelta ?? m.loadedDelta ?? 0, Boolean(m.loadedTimedOut));
       const score = calcScore(m, planMbps);
 
       const vCard = document.getElementById("verdictCard");
@@ -2650,7 +2684,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
       document.getElementById("scoreTag").textContent = "健康分 " + score;
       const gTag = document.getElementById("gradeTag");
       gTag.className = "grade-tag " + grade.level;
-      gTag.textContent = "Bufferbloat " + grade.letter;
+      gTag.textContent = "Bufferbloat " + grade.letter + (grade.timedOut ? " (超时)" : "");
       document.getElementById("verdictHead").textContent = diag.head;
       document.getElementById("verdictDesc").textContent = diag.desc;
       renderScenes(m);
@@ -2727,10 +2761,12 @@ export const SPEEDTEST_HTML = `<!doctype html>
 
       ctx.fillStyle = accent;
       ctx.font = "bold 104px -apple-system, PingFang SC, sans-serif";
-      ctx.fillText(String(score), 112, 306);
+      const scoreStr = String(score);
+      ctx.fillText(scoreStr, 112, 306);
+      const scoreW = ctx.measureText(scoreStr).width;
       ctx.font = "bold 28px -apple-system, PingFang SC, sans-serif";
       ctx.fillStyle = "#94a3b8";
-      ctx.fillText("/ 100 健康分", 295, 298);
+      ctx.fillText("/ 100 健康分", Math.round(112 + scoreW + 18), 298);
 
       rr(710, 218, 260, 56, 28);
       ctx.fillStyle = "rgba(41, 151, 255, 0.18)";
@@ -2814,10 +2850,11 @@ export const SPEEDTEST_HTML = `<!doctype html>
       ctx.font = "24px -apple-system, PingFang SC, sans-serif";
       ctx.fillText("开源 AI 排障工具 WiFidoctor：https://github.com/bxfzzti/WiFidoctor", 72, 1372);
 
-      return canvas.toDataURL("image/png");
+      return { dataUrl: canvas.toDataURL("image/png"), canvas };
     }
 
     let latestCopyPayload = "";
+    let latestShareCanvas = null;
     const btnStart = document.getElementById("btnStart");
 
     btnStart.addEventListener("click", async () => {
@@ -2827,32 +2864,44 @@ export const SPEEDTEST_HTML = `<!doctype html>
       progFill.style.width = "6%";
       setGaugeSmooth(0, true);
       document.getElementById("copyOk").style.display = "none";
+      const liveTimeline = [];
+      const precise = currentMode === "precise";
+      renderChronoWave(liveTimeline);
 
       try {
         gaugeSub.textContent = "[" + currentRoom + "] 1/3 正在测国内边缘延迟...";
         const pingRes = await runIdlePing();
 
-        gaugeSub.textContent = "[" + currentRoom + "] 2/3 正在测单线程抗丢包（随后原地拉满多线）...";
-        const dlRes = await runDownload();
-        const dlLoadedDelta = Math.max(0, +(dlRes.loaded.avg - pingRes.stats.avg).toFixed(1));
+        let dlRes = { mbps: 0, singleDown: 0, loaded: { avg: 0, max: 0, count: 0 }, loadedCount: 0 };
+        let ulRes = { mbps: 0, loaded: { avg: 0, max: 0, count: 0 }, loadedCount: 0 };
+
+        if (!pingRes.offline) {
+          gaugeSub.textContent = "[" + currentRoom + "] 2/3 正在测单线程抗丢包（随后原地拉满多线）...";
+          dlRes = await runDownload(liveTimeline, precise);
+
+          gaugeSub.textContent = "[" + currentRoom + "] 3/3 正在测国内真实上传与上行 Bufferbloat...";
+          ulRes = await runUpload(liveTimeline, precise);
+        }
+
+        const dlLoadedDelta = dlRes.loadedCount > 0 ? Math.max(0, +(dlRes.loaded.avg - pingRes.stats.avg).toFixed(1)) : 0;
+        const ulLoadedDelta = ulRes.loadedCount > 0 ? Math.max(0, +(ulRes.loaded.avg - pingRes.stats.avg).toFixed(1)) : 0;
+        const loadedTimedOut = !pingRes.offline && dlRes.mbps > 0 && dlRes.loadedCount === 0 && ulRes.loadedCount === 0;
+        const worstLoadDelta = loadedTimedOut ? 999 : Math.max(dlLoadedDelta, ulLoadedDelta);
         const singleDown = dlRes.singleDown > 0 ? dlRes.singleDown : 0;
         const singleRatio = dlRes.mbps > 0 && singleDown > 0 ? Math.min(100, Math.round((singleDown / dlRes.mbps) * 100)) : 0;
-
-        gaugeSub.textContent = "[" + currentRoom + "] 3/3 正在测国内真实上传与上行 Bufferbloat...";
-        const ulRes = await runUpload();
         const upMbps = ulRes.mbps;
-        const ulLoadedDelta = ulRes.loaded.avg > 0 ? Math.max(0, +(ulRes.loaded.avg - pingRes.stats.avg).toFixed(1)) : 0;
-        const worstLoadDelta = Math.max(dlLoadedDelta, ulLoadedDelta);
-        const grade = calcGrade(worstLoadDelta);
+        const grade = calcGrade(worstLoadDelta, loadedTimedOut);
 
         progFill.style.width = "100%";
         setGaugeSmooth(dlRes.mbps, false);
-        gaugeSub.textContent = "[" + currentRoom + "] 测速完成（下载 " + dlRes.mbps + " Mbps · 单线程 " + singleDown + " Mbps · 上传 " + upMbps + " Mbps）";
+        gaugeSub.textContent = pingRes.offline
+          ? "[" + currentRoom + "] 边缘延迟探针全部超时，疑似断网或被代理/广告规则拦截"
+          : "[" + currentRoom + "] 测速完成（下载 " + dlRes.mbps + " Mbps · 单线程 " + singleDown + " Mbps · 上传 " + upMbps + " Mbps）";
         const stickyTextEl = document.getElementById("stickyBarText");
         if (stickyTextEl) {
           stickyTextEl.innerHTML = "[" + currentRoom + "] 下载 <strong>" + dlRes.mbps + "M</strong> · 上传 <strong>" + upMbps + "M</strong> · 延迟 " + pingRes.stats.avg + "ms";
         }
-        renderSpeedWave(dlRes.wave, ulRes.wave);
+        renderChronoWave(liveTimeline);
 
         const m = {
           room: currentRoom,
@@ -2868,6 +2917,9 @@ export const SPEEDTEST_HTML = `<!doctype html>
           ulLoadedDelta,
           worstLoadDelta,
           loadedDelta: worstLoadDelta,
+          loadedTimedOut,
+          dlLoadedCount: dlRes.loadedCount,
+          ulLoadedCount: ulRes.loadedCount,
           lossPct: pingRes.lossPct,
         };
 
@@ -2875,8 +2927,10 @@ export const SPEEDTEST_HTML = `<!doctype html>
         document.getElementById("mSingleSub").textContent = singleDown > 0 ? ("单线程 " + singleDown + " Mbps（占多线 " + singleRatio + "%）") : "";
         document.getElementById("mUp").textContent = m.up;
         document.getElementById("mPing").textContent = m.idleAvg + " / " + m.idleJitter;
-        document.getElementById("mLoad").textContent = "+" + worstLoadDelta;
-        document.getElementById("mLoadSub").textContent = "下载+" + dlLoadedDelta + " / 上传+" + ulLoadedDelta + "ms · 评级 " + grade.letter;
+        document.getElementById("mLoad").textContent = loadedTimedOut ? "超时" : ("+" + worstLoadDelta);
+        document.getElementById("mLoadSub").textContent = loadedTimedOut
+          ? "满载探针全部超时 · 评级 F"
+          : ("下载+" + dlLoadedDelta + " / 上传+" + ulLoadedDelta + "ms · 评级 " + grade.letter);
 
         runs.push(m);
         if (runs.length > 6) runs = runs.slice(-6);
@@ -2992,7 +3046,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
         appViewport.style.transformOrigin = "50% " + Math.round(window.scrollY) + "px";
         appViewport.style.transform = "scale(" + (1 - p * 0.048).toFixed(4) + ")";
         appViewport.style.borderRadius = (p * 18).toFixed(1) + "px";
-        appViewport.style.overflow = "hidden";
+        appViewport.style.overflow = "clip";
       }
       function applyY(y) {
         const h = Math.max(280, cardModal.offsetHeight || 460);
@@ -3000,6 +3054,12 @@ export const SPEEDTEST_HTML = `<!doctype html>
         cardModal.style.transform = "translate3d(0, " + y.toFixed(2) + "px, 0)";
         if (sheetBackdrop) sheetBackdrop.style.opacity = p.toFixed(3);
         setDepth(p);
+      }
+      function setModalLock(locked) {
+        document.body.style.overflow = locked ? "hidden" : "";
+        if (appViewport && "inert" in appViewport) {
+          appViewport.inert = locked;
+        }
       }
       function finalizeClose() {
         state = "closed";
@@ -3010,6 +3070,11 @@ export const SPEEDTEST_HTML = `<!doctype html>
           sheetBackdrop.style.opacity = "0";
         }
         setDepth(0);
+        setModalLock(false);
+        const triggerBtn = document.getElementById("btnSaveCard");
+        if (triggerBtn && typeof triggerBtn.focus === "function") {
+          try { triggerBtn.focus({ preventScroll: true }); } catch (_) {}
+        }
       }
       function close(vel) {
         if (state === "closed") return;
@@ -3036,9 +3101,12 @@ export const SPEEDTEST_HTML = `<!doctype html>
       }
       function open() {
         clearTimeout(reducedTimer);
+        setModalLock(true);
         cardModal.classList.add("is-mounted");
         cardModal.setAttribute("aria-hidden", "false");
         if (sheetBackdrop) sheetBackdrop.classList.add("is-active");
+        const closeBtn = document.getElementById("btnCloseCard");
+        if (closeBtn) { try { closeBtn.focus({ preventScroll: true }); } catch (_) {} }
         if (prefersReducedMotion()) {
           spring.jump(0);
           cardModal.style.transform = "";
@@ -3147,11 +3215,34 @@ export const SPEEDTEST_HTML = `<!doctype html>
       return { open: open, close: () => close(0) };
     })();
 
+    const btnShareCard = document.getElementById("btnShareCard");
+    if (btnShareCard && typeof navigator.share === "function") {
+      btnShareCard.addEventListener("click", async () => {
+        if (!latestShareCanvas) return;
+        try {
+          const blob = await new Promise((resolve) => latestShareCanvas.toBlob(resolve, "image/png"));
+          if (!blob) return;
+          const file = new File([blob], "WiFidoctor-成绩单.png", { type: "image/png" });
+          if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: "WiFidoctor 家庭网络体检成绩单" });
+          } else {
+            await navigator.share({ title: "WiFidoctor 家庭网络体检成绩单", url: "https://speedtest.dayai.vip/" });
+          }
+        } catch (err) {
+          if (err && err.name !== "AbortError") showToast("系统分享不可用，可直接长按图片保存");
+        }
+      });
+    }
+
     document.getElementById("btnSaveCard").addEventListener("click", () => {
-      const url = renderShareCard();
-      if (!url) return;
-      document.getElementById("cardPreviewImg").src = url;
-      document.getElementById("cardDownloadLink").href = url;
+      const rendered = renderShareCard();
+      if (!rendered) return;
+      latestShareCanvas = rendered.canvas;
+      document.getElementById("cardPreviewImg").src = rendered.dataUrl;
+      document.getElementById("cardDownloadLink").href = rendered.dataUrl;
+      if (btnShareCard) {
+        btnShareCard.hidden = typeof navigator.share !== "function";
+      }
       cardSheet.open();
     });
     document.getElementById("btnCloseCard").addEventListener("click", () => cardSheet.close());

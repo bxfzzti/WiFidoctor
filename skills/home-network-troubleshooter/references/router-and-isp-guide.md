@@ -20,8 +20,9 @@ Multi-vendor reference for diagnosing Chinese home broadband and multi-router se
 1. **The Wrong LAN Port Trap**:
    - Many ISP optical modems have **only ONE Gigabit port (`LAN1` or marked `千兆口 / 1000M`)**. `LAN2`/`LAN3`/`LAN4` or `iTV` ports are often capped at **`100 Mbps`**.
    - If WAN peak speed caps cleanly at `94–99 Mbps` while paying for `300M/500M/1000M`, check the optical modem port label and cable first.
-2. **Double NAT vs Bridge Mode**:
-   - If the optical modem dials PPPoE and the main router uses `DHCP`, you have Double NAT (`192.168.1.1 -> 192.168.31.1`). Usually fine for browsing, bad for remote desktop, P2P, and IPv6 inbound.
+2. **Double NAT vs Bridge Mode (and `10.x` ISP CGNAT/BRAS)**:
+   - If the optical modem dials PPPoE and the main router uses `DHCP`, Hop 2 is typically `192.168.1.1` / `192.168.0.1` / `172.16-31.x.x` (true Double NAT: `192.168.1.1 -> 192.168.31.1`). Usually fine for browsing, bad for remote desktop, P2P, and IPv6 inbound.
+   - **Distinction**: If Hop 2 is `10.x.x.x` (or `100.64–127.x.x`), on Chinese FTTH broadband it is frequently the **ISP BRAS / CGNAT core router** even when the optical modem is already bridged — confirm WAN IP on the router admin page before assuming Double NAT.
    - **Rule**: Never switch the main router to `PPPoE` until you confirm the optical modem is in **Bridge Mode (桥接模式)** and you hold your exact PPPoE username & password.
 3. **Asymmetric Upload Ceiling**:
    - Standard Chinese residential gigabit plans (`1000 Mbps` download) typically have **`30–50 Mbps` (`~4–6 MB/s`) upload**.
@@ -32,11 +33,19 @@ Multi-vendor reference for diagnosing Chinese home broadband and multi-router se
    - Check the optical modem admin page (`光功率信息 / PON Status`): normal RX optical power is roughly `-8 dBm` to `-24 dBm`. Readings below `-27 dBm` (e.g., `-29 dBm`) or a sealed metal weak-current box overheating cause intermittent packet drops and speed collapses — fix fiber bend/connector dust or open the box door rather than buying a new router.
 6. **ISP PCDN Anti-Abuse Upload Cap (`5 Mbps` / `10 Mbps` flat ceiling)**:
    - Domestic ISPs increasingly enforce automated PCDN limits that lock residential upload cleanly to `5` or `10 Mbps`. Verify with a wired direct connection to the optical modem after pausing NAS/P2P uploads; if the flat cap persists, contact the ISP to inspect/lift the upload limit.
-7. **UDP / QUIC (HTTP/3) QoS Throttling & DFS Radar Channels (`52–144`)**:
+7. **UDP / QUIC (HTTP/3) QoS Throttling, DFS Radar Channels (`52–144`) & China SRRC 5GHz Power Law**:
    - If TCP speedtests look fast (`> 300 Mbps`) while short videos or meetings stall, test disabling QUIC (`chrome://flags/#enable-quic` -> Disabled) to rule out UDP QoS shaping.
-   - If 5GHz Wi-Fi drops cleanly for ~60 seconds intermittently, check if the router picked a DFS radar channel (`52–144`) and lock it to a non-DFS channel (`36–48` or `149–161`).
+   - If 5GHz Wi-Fi drops cleanly for ~60 seconds intermittently, check if the router picked a DFS radar channel (`52–144`) and lock it to a non-DFS channel.
+   - **SRRC 5GHz Power Advantage (`149–161` vs `36–48`)**: Under Chinese SRRC regulations, UNII-3 (`149, 153, 157, 161`) allows up to **2W (33 dBm) EIRP**, whereas UNII-1 (`36, 40, 44, 48`) is capped at **200 mW (23 dBm)** — a **10 dB** difference for through-wall coverage. Also note **`36` and `44` share the exact same 80MHz channel block (`36+40+44+48`)**; switching between 36 and 44 does not escape co-channel neighbors — prefer `149` first (`149+153+157+161`) unless `149` is crowded.
 8. **USB 3.0 Peripheral 2.4GHz Interference**:
    - Unshielded USB 3.0 SSDs/hubs emit broadband noise across `2.4–2.5 GHz`, simultaneously degrading 2.4GHz Wi-Fi and Bluetooth mice/audio on nearby laptops/minis. Unplug to verify in 5 seconds, move peripherals onto a shielded extension cable, or lock clients to `5GHz`.
+9. **OpenWrt SQM / CAKE & Hardware Offloading (`HWNAT` / `PPE` / Flow Offloading)**:
+   - Enabling SQM (`luci-app-sqm` + `cake`) on both download and upload disables kernel/ASIC hardware NAT offloading on ARM/MIPS routers (e.g., MT7981/IPQ6000), often capping gigabit download speeds to `350–500 Mbps` due to CPU exhaustion.
+   - **Best Practice on Chinese Asymmetric Gigabit (`1000M down / 30–50M up`)**: Since residential Bufferbloat almost always happens on the narrow 30–50M upload pipe, set SQM **Download speed to `0` (disabled)** and shape **Upload egress only at 85%–90%** (e.g., `28000–45000 kbit/s`) — or keep SQM only on x86/high-clock ARM64 routers if ingress shaping is required.
+10. **2.5G Optical Modem / FTTR & Gigabit Over-Provisioning (`940 Mbps` Ceiling)**:
+    - Many Chinese 1000M broadband plans over-provision to `1150–1250 Mbps`, yet wired Ethernet caps cleanly at `~940 Mbps` (1000BASE-T framing ceiling). Unlocking `> 1000 Mbps` requires a full **2.5G chain**: 2.5G optical modem/FTTR port + 2.5G router WAN/LAN + 2.5G NIC (standard Cat5e/Cat6 short cables already support 2.5GBASE-T).
+11. **Android IPv6 Requires SLAAC (Not Stateful DHCPv6-Only)**:
+    - If macOS/Windows get global IPv6 addresses while Android phones have none, check the router's IPv6 LAN mode: Android intentionally refuses stateful DHCPv6-only networks. Enable **SLAAC (无状态地址自动配置 / RA)** alongside RDNSS so Android receives IPv6 cleanly.
 
 ---
 

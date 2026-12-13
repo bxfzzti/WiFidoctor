@@ -17,14 +17,15 @@ Battle-tested engineering notes for diagnosing gigabit home networks.
   - Many consumer Mesh firmwares (e.g., Xiaomi) do not expose a configurable RSSI kick threshold.
 - **High-Impact Zero-Cost Fix**:
   - Break wireless Mesh and configure the secondary router in **Wireless Repeater mode with a distinct SSID** (e.g., `Home_Study`).
-  - Devices keep the same `192.168.x.x` LAN subnet (NAS and LAN remote desktop still work seamlessly), living-room devices permanently lock onto the main router, and removing Mesh overhead often lowers cross-room latency and jitter significantly.
+  - Devices keep the same `192.168.x.x` LAN subnet (NAS and LAN remote desktop still work seamlessly), living-room devices permanently lock onto the main router, and **wired LAN devices plugged into the child router (Mac mini, desktop, NAS) completely eliminate the second wireless hop**.
+  - **Honest Scope Caveat**: Mobile devices connected *wirelessly* to a dual-band repeater still share single-radio 5GHz half-duplex airtime with the backhaul, though eliminating sticky-client cross-room pulls and Mesh control overhead still reduces jitter markedly.
 
-## 3. Bandwidth Selection: `80MHz` vs. `160MHz` (and Why There Is No `120MHz`)
+## 3. Bandwidth Selection: `80MHz` vs. `160MHz` (and China SRRC Channel `149` vs `36`)
 - Wi-Fi channel widths double in powers of two: `20 / 40 / 80 / 160 MHz` (plus `320 MHz` on 6GHz where permitted). There is no `120MHz` standard.
 - **Through-Wall Reality**:
   - `160MHz` halves power spectral density (`-3 dB` SNR penalty) and spans 8 contiguous 5GHz channels (including DFS radar channels `52–64`).
   - During evening peak hours, interference on any single sub-channel can collapse a `160MHz` wireless backhaul from `500+ Mbps` down to `< 100 Mbps` with `> 100 ms` latency spikes.
-  - Locking the through-wall backhaul to **`80MHz` on a clean channel (e.g., Channel `36`)** frequently doubles real-world evening throughput and cuts jitter by 5–10x.
+  - Locking the through-wall backhaul to **`80MHz` on Channel `149` (UNII-3, China SRRC allows up to 2W / 33 dBm vs only 200mW / 23 dBm on UNII-1 `36–48`)** frequently doubles real-world evening throughput and cuts jitter by 5–10x. Remember that **`36` and `44` occupy the same 80MHz block (`36-40-44-48`)**, so move across blocks (`149` vs `36`) when escaping congested neighbors.
 
 ## 4. Tri-Band Mesh vs. Invisible Fiber
 - **Never buy a single tri-band router** to pair with an existing dual-band main router: dedicated 5G-2 backhaul requires **both** routers to be tri-band.
@@ -40,3 +41,8 @@ Battle-tested engineering notes for diagnosing gigabit home networks.
 - **NAS Stalls After Network Reconfiguration**:
   - After switching the router from DHCP to PPPoE, reboot NAS appliances so stale cloud/LAN daemons reset cleanly.
   - On iOS, if photo backup stalls at a few bytes/sec while desktop uploads are fast, check **iCloud Photos -> Optimize iPhone Storage** (the phone may be stalled downloading originals from iCloud before uploading to NAS) and disable mobile VPN/proxy apps.
+
+## 6. Wi-Fi 7 MLO (Multi-Link Operation) Compatibility Pitfalls (2025–2026)
+- **Symptom**: Wi-Fi 7 phones/laptops (iPhone 16/17 series, newer Android flagships, BE3600/BE6500 routers) show strong signal and high peak speed, yet experience periodic 1–3s micro-freezes, gaming 460ms spikes, or broken roaming when MLO aggregates `2.4GHz + 5GHz` (since 6GHz is unavailable in China).
+- **Root Cause**: Early vendor firmware and congested 2.4GHz sub-links cause packet reordering or link-switching stalls inside MLO.
+- **Quick A/B Verification**: Temporarily disable **MLO** (or bind the device to a pure 5GHz `80MHz` SSID) and compare `--watch 30` P99 latency or gaming smoothness before deciding whether to keep MLO enabled.

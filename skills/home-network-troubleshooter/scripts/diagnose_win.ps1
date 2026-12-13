@@ -59,20 +59,27 @@ $wiredAdapterName = ""
 $adapters = Get-NetAdapter | Where-Object { $_.Status -eq "Up" }
 $activeAdapter = $adapters | Where-Object { $_.ifIndex -eq $activeIfIndex } | Select-Object -First 1
 
+$isActiveWifi = ($activeAdapter -and $activeAdapter.InterfaceDescription -match "Wi-Fi|Wireless|WLAN")
+
 foreach ($ad in $adapters) {
     $ip4 = (Get-NetIPAddress -InterfaceIndex $ad.ifIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
-    $primaryTag = if ($ad.ifIndex -eq $activeIfIndex) { " [PRIMARY]" } else { "" }
+    $isPrimary = ($ad.ifIndex -eq $activeIfIndex)
+    $primaryTag = if ($isPrimary) { " [PRIMARY]" } else { "" }
     Write-Host "--- $($ad.Name)$primaryTag ($($ad.InterfaceDescription)) ---"
     Write-Host "  IPv4       : $ip4"
     Write-Host "  LinkSpeed  : $($ad.LinkSpeed)"
     if ($ad.LinkSpeed -match "^100 Mbps$") {
-        Write-Host "  [WARN] Negotiated at 100 Mbps! Check 4-wire flat/Cat5 cable or 100M port." -ForegroundColor Yellow
-        $linkWarn = $true
+        if ($isPrimary) {
+            Write-Host "  [WARN] Primary adapter negotiated at 100 Mbps! Check 4-wire flat/Cat5 cable or 100M port." -ForegroundColor Yellow
+            $linkWarn = $true
+        } else {
+            Write-Host "  [INFO] Non-primary adapter at 100 Mbps (not active default route)."
+        }
     } elseif ($ad.LinkSpeed -match "Gbps") {
         Write-Host "  [OK] Gigabit+ physical link negotiated." -ForegroundColor Green
     }
-    if ($ad.ifIndex -ne $activeIfIndex -and $ip4 -and $ad.InterfaceDescription -notmatch "Wi-Fi|Wireless|WLAN|Bluetooth|Virtual|Loopback|TUN|TAP|WireGuard|Tailscale|Hyper-V") {
-        if ($activeAdapter -and $activeAdapter.InterfaceDescription -match "Wi-Fi|Wireless|WLAN") {
+    if (-not $isPrimary -and $ip4 -and $ad.InterfaceDescription -notmatch "Wi-Fi|Wireless|WLAN|Bluetooth|Virtual|Loopback|TUN|TAP|WireGuard|Tailscale|Hyper-V") {
+        if ($isActiveWifi) {
             $wiredUnused = $true
             $wiredAdapterName = $ad.Name
         }
@@ -246,29 +253,52 @@ if ($intlCongestWarn) {
     Write-Host "  [INFO] Domestic baseline healthy ($($script:pubAvgMs)ms), international 1.1.1.1 elevated ($($script:intlAvgMs)ms, loss=$($script:intlLossPct)%)." -ForegroundColor Cyan
 }
 
+# Capture 1s background traffic snapshot immediately after baseline pings (before -Watch dilutes it)
+$st2 = $null
+$bgElapsedSec = 1.0
+if ($activeIfAlias -and $st1) {
+    $remainMs = [math]::Max(0, 1000 - [int]$bgSw.ElapsedMilliseconds)
+    if ($remainMs -gt 0) { Start-Sleep -Milliseconds $remainMs }
+    $st2 = Get-NetAdapterStatistics -Name $activeIfAlias 2>$null
+    $bgElapsedSec = [math]::Max(0.25, $bgSw.Elapsed.TotalSeconds)
+}
+
 $watchSummary = ""
 $watchSpike = $false
 if ($Watch -gt 0) {
     Write-Host ""
-    Write-Host "--- Long-Tail Watch (-Watch ${Watch}s, 500ms P95/P99) ---" -ForegroundColor Cyan
+    Write-Host "--- Long-Tail Watch (-Watch ${Watch}s, 500ms async P95/P99) ---" -ForegroundColor Cyan
     $watchSamples = $Watch * 2
     $gwWatch = @()
     $pubWatch = @()
     $gwLostW = 0
     $pubLostW = 0
-    $pObj = New-Object System.Net.NetworkInformation.Ping
     for ($i = 0; $i -lt $watchSamples; $i++) {
+        $tickSw = [System.Diagnostics.Stopwatch]::StartNew()
+        $pGw = $null; $tGw = $null
+        $pPub = New-Object System.Net.NetworkInformation.Ping
+        $tPub = $pPub.SendPingAsync("223.5.5.5", 450)
+        $tickTasks = @($tPub)
         if (-not [string]::IsNullOrWhiteSpace($MainGW)) {
+            $pGw = New-Object System.Net.NetworkInformation.Ping
+            $tGw = $pGw.SendPingAsync($MainGW, 450)
+            $tickTasks += $tGw
+        }
+        try { [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]$tickTasks) } catch {}
+        if ($tGw) {
             try {
-                $rG = $pObj.Send($MainGW, 1000)
-                if ($rG.Status -eq "Success") { $gwWatch += [double]$rG.RoundtripTime } else { $gwLostW++ }
-            } catch { $gwLostW++ }
+                if ($tGw.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion -and $tGw.Result.Status -eq "Success") {
+                    $gwWatch += [double]$tGw.Result.RoundtripTime
+                } else { $gwLostW++ }
+            } catch { $gwLostW++ } finally { try { $pGw.Dispose() } catch {} }
         }
         try {
-            $rP = $pObj.Send("223.5.5.5", 1000)
-            if ($rP.Status -eq "Success") { $pubWatch += [double]$rP.RoundtripTime } else { $pubLostW++ }
-        } catch { $pubLostW++ }
-        Start-Sleep -Milliseconds 500
+            if ($tPub.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion -and $tPub.Result.Status -eq "Success") {
+                $pubWatch += [double]$tPub.Result.RoundtripTime
+            } else { $pubLostW++ }
+        } catch { $pubLostW++ } finally { try { $pPub.Dispose() } catch {} }
+        $sleepMs = [math]::Max(0, 500 - [int]$tickSw.ElapsedMilliseconds)
+        if ($sleepMs -gt 0) { Start-Sleep -Milliseconds $sleepMs }
     }
     function Format-WatchStat([string]$Name, [double[]]$Arr, [int]$LostCnt, [int]$TotalCnt) {
         $lPct = [math]::Round(($LostCnt / [double]$TotalCnt) * 100, 1)
@@ -368,7 +398,8 @@ Write-Host " 5. Proxy, VPN, Error Frames & Background (1s)" -ForegroundColor Cya
 Write-Host "==========================================" -ForegroundColor Cyan
 
 $proxyReg = Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
-Write-Host "System Proxy     : Enable=$($proxyReg.ProxyEnable), Server=$($proxyReg.ProxyServer)"
+$pacUrl = $proxyReg.AutoConfigURL
+Write-Host "System Proxy     : Enable=$($proxyReg.ProxyEnable), Server=$($proxyReg.ProxyServer), PAC=$pacUrl"
 Write-Host "Proxy Bypass     : $($proxyReg.ProxyOverride)"
 
 $vpnAdapters = Get-NetAdapter | Where-Object { $_.InterfaceDescription -match "TUN|TAP|WireGuard|Tailscale|Clash|Mihomo|v2ray|OpenVPN" -and $_.Status -eq "Up" }
@@ -377,7 +408,7 @@ if ($vpnAdapters) {
 } else {
     Write-Host "Active VPN/TUN   : None detected"
 }
-$hasProxyOrVpn = ($proxyReg.ProxyEnable -eq 1) -or ($null -ne $vpnAdapters -and $vpnAdapters.Count -gt 0)
+$hasProxyOrVpn = ($proxyReg.ProxyEnable -eq 1) -or (-not [string]::IsNullOrWhiteSpace($pacUrl)) -or ($null -ne $vpnAdapters -and $vpnAdapters.Count -gt 0)
 
 $bgTxHigh = $false
 $nicErrWarn = $false
@@ -387,30 +418,24 @@ $inErrTotal = 0
 $outErrTotal = 0
 $dInErr = 0
 $dOutErr = 0
-if ($activeIfAlias -and $st1) {
-    $remainMs = [math]::Max(0, 1000 - [int]$bgSw.ElapsedMilliseconds)
-    if ($remainMs -gt 0) { Start-Sleep -Milliseconds $remainMs }
-    $st2 = Get-NetAdapterStatistics -Name $activeIfAlias 2>$null
-    $elapsedSec = [math]::Max(0.25, $bgSw.Elapsed.TotalSeconds)
-    if ($st1 -and $st2) {
-        $dRx = [math]::Max(0, [double]($st2.ReceivedBytes - $st1.ReceivedBytes))
-        $dTx = [math]::Max(0, [double]($st2.SentBytes - $st1.SentBytes))
-        $bgRxMbps = [math]::Round(($dRx * 8.0) / ($elapsedSec * 1000000.0), 2)
-        $bgTxMbps = [math]::Round(($dTx * 8.0) / ($elapsedSec * 1000000.0), 2)
-        $inErrTotal = $st2.InboundPacketErrors
-        $outErrTotal = $st2.OutboundPacketErrors
-        $dInErr = [math]::Max(0, ($st2.InboundPacketErrors - $st1.InboundPacketErrors))
-        $dOutErr = [math]::Max(0, ($st2.OutboundPacketErrors - $st1.OutboundPacketErrors))
-        Write-Host "Background Rate  : $activeIfAlias RX=${bgRxMbps} Mbps, TX=${bgTxMbps} Mbps"
-        Write-Host "Packet Errors    : InboundPacketErrors=$inErrTotal (+$dInErr), OutboundPacketErrors=$outErrTotal (+$dOutErr)"
-        if ($bgTxMbps -ge 1.5) {
-            $bgTxHigh = $true
-            Write-Host "  [WARN] High background upload detected (${bgTxMbps} Mbps) — may saturate home uplink & trigger Bufferbloat!" -ForegroundColor Yellow
-        }
-        if ($dInErr -gt 0 -or $dOutErr -gt 0 -or ($inErrTotal + $outErrTotal) -ge 50) {
-            $nicErrWarn = $true
-            Write-Host "  [WARN] NIC packet errors detected — possible bad cable/RJ45/USB dock causing single-stream drops." -ForegroundColor Yellow
-        }
+if ($activeIfAlias -and $st1 -and $st2) {
+    $dRx = [math]::Max(0, [double]($st2.ReceivedBytes - $st1.ReceivedBytes))
+    $dTx = [math]::Max(0, [double]($st2.SentBytes - $st1.SentBytes))
+    $bgRxMbps = [math]::Round(($dRx * 8.0) / ($bgElapsedSec * 1000000.0), 2)
+    $bgTxMbps = [math]::Round(($dTx * 8.0) / ($bgElapsedSec * 1000000.0), 2)
+    $inErrTotal = $st2.InboundPacketErrors
+    $outErrTotal = $st2.OutboundPacketErrors
+    $dInErr = [math]::Max(0, ($st2.InboundPacketErrors - $st1.InboundPacketErrors))
+    $dOutErr = [math]::Max(0, ($st2.OutboundPacketErrors - $st1.OutboundPacketErrors))
+    Write-Host "Background Rate  : $activeIfAlias RX=${bgRxMbps} Mbps, TX=${bgTxMbps} Mbps (window=$([math]::Round($bgElapsedSec,2))s, LAN+WAN total)"
+    Write-Host "Packet Errors    : InboundPacketErrors=$inErrTotal (+$dInErr), OutboundPacketErrors=$outErrTotal (+$dOutErr)"
+    if ($bgTxMbps -ge 1.5) {
+        $bgTxHigh = $true
+        Write-Host "  [WARN] High interface upload detected (${bgTxMbps} Mbps) — check if cloud upload or LAN streaming/NAS sync." -ForegroundColor Yellow
+    }
+    if ($dInErr -gt 0 -or $dOutErr -gt 0 -or ((-not $isActiveWifi) -and ($inErrTotal + $outErrTotal) -ge 50)) {
+        $nicErrWarn = $true
+        Write-Host "  [WARN] NIC packet errors detected — possible bad cable/RJ45/USB dock causing single-stream drops." -ForegroundColor Yellow
     }
 }
 
@@ -569,8 +594,13 @@ if ($hopFound -eq 0) {
     }
 }
 if ($rfc1918Hops.Count -ge 2) {
-    $natState = "DOUBLE_NAT"
-    Write-Host "  [WARN] Suspected Double NAT ($($rfc1918Hops.Count) private hops) — modem likely NOT bridged; do NOT switch router to PPPoE." -ForegroundColor Yellow
+    if ($rfc1918Hops[0] -match "^(192\.168\.|172\.)" -and $rfc1918Hops[1] -match "^10\.") {
+        $natState = "ISP_10_OR_DOUBLE_NAT"
+        Write-Host "  [WARN] Hop 2 is 10.x private ($($rfc1918Hops[1])) — may be ISP metro BRAS or unbridged modem; do NOT switch router to PPPoE without verifying modem mode & credentials." -ForegroundColor Yellow
+    } else {
+        $natState = "DOUBLE_NAT"
+        Write-Host "  [WARN] Suspected Double NAT ($($rfc1918Hops.Count) private hops) — modem likely NOT bridged; do NOT switch router to PPPoE." -ForegroundColor Yellow
+    }
 } elseif ($rfc1918Hops.Count -eq 1 -and $nonPrivHops -ge 1) {
     $natState = "SINGLE_NAT"
     Write-Host "  [OK] Single NAT path detected." -ForegroundColor Green
@@ -584,9 +614,9 @@ if ($cgnatSeen) {
 if ($Lan) {
     Write-Host ""
     Write-Host "==========================================" -ForegroundColor Cyan
-    Write-Host " 6B. LAN Active Devices (-Lan, Masked)" -ForegroundColor Cyan
+    Write-Host " 6B. LAN Active Devices (-Lan, Masked, Primary Interface)" -ForegroundColor Cyan
     Write-Host "==========================================" -ForegroundColor Cyan
-    $neighbors = Get-NetNeighbor -AddressFamily IPv4 | Where-Object {
+    $neighbors = Get-NetNeighbor -InterfaceIndex $activeIfIndex -AddressFamily IPv4 | Where-Object {
         $_.State -in @("Reachable", "Stale", "Permanent") -and
         $_.IPAddress -notmatch "\.255$" -and
         $_.IPAddress -notmatch "^(224|239|255)\." -and
@@ -658,62 +688,75 @@ Write-Host "DNS 解析（对比 223.5.5.5）：[$dnsStatus] $dnsSummary"
 Write-Host "本机后台流量：下行 $bgRxMbps / 上行 $bgTxMbps Mbps$(if ($bgTxHigh) { ' (WARN: 后台持续上传)' } else { '' })"
 Write-Host "IPv6 / MTU / NAT：IPv6=$ipv6Status | MTU=$mtuStatus | NAT=$natState | TCPAutoTune=$(if ($tcpAutoTuneDisabled) { 'DISABLED' } else { 'OK' })"
 if ($watchSummary) { Write-Host "长时尾延迟：$watchSummary" }
+$findings = @()
+$actions = @()
+if ($linkWarn) {
+    $findings += "真凶大概率在 4 芯网线或光猫/路由器百兆口（主网卡协商 100 Mbps）。"
+    $actions += "检查网线是否为 8 芯六类线并插在光猫/路由器千兆口，换线后重跑本脚本验收。"
+}
+if ($wiredUnused) {
+    $findings += "电脑插着有线网口 ($wiredAdapterName) 却仍走 Wi-Fi 上网，调整网卡跃点数即可立刻切回有线。"
+    $actions += "在「网络连接 -> 属性 -> IPv4 高级」取消自动跃点并给有线网卡设较小跃点数（或临时关 Wi-Fi）。"
+}
+if ($nicErrWarn) {
+    $findings += "物理层正在产生错误帧（伪千兆），多为劣质网线、水晶头接触不良或 USB 网卡掉帧，单线程吞吐会暴跌。"
+    $actions += "重插或更换六类网线 / USB 扩展坞，重跑脚本观察 PacketErrors 是否停止增长。"
+}
+if ($tcpAutoTuneDisabled) {
+    $findings += "Windows TCP 接收窗口自动调节被禁用，会严重限制单线程高带宽下载。"
+    $actions += "以管理员运行 'netsh int tcp set global autotuninglevel=normal' 后用任意测速网站（如 test.ustc.edu.cn / speedtest.net / speedtest.dayai.vip）复测单线程。"
+}
+if ($ipv6Blackhole) {
+    $findings += "发现 IPv6 黑洞：拿到公网 IPv6 地址但外网不通，浏览器会先等 IPv6 超时再回退 IPv4。"
+    $actions += "在网卡属性中临时取消勾选「Internet 协议版本 6 (TCP/IPv6)」后复测网页加载速度。"
+}
+if ($dnsStatus -eq "RED") {
+    $findings += "瓶颈在 DNS 解析过慢（$dnsSummary），表现为测速满速但打开网页/App 先转圈。"
+    $actions += "将网卡 IPv4 DNS 临时设为 223.5.5.5，测试网页是否秒开。"
+}
+if ($mtuBlackhole) {
+    $findings += "发现 MTU 黑洞（1464B 不通但 1400B 可通），常见于 PPPoE/VPN 未钳制 MSS。"
+    $actions += "检查 VPN 客户端或路由器 PPPoE MTU（设为 1480/1492 并开启 MSS 钳制）。"
+}
+if ($script:gwPingStatus -eq "RED") {
+    $findings += "真凶在家里 Wi-Fi 或 Mesh 无线回程（本机到路由器这段已经高抖动/丢包）。"
+    $actions += "检查 Wi-Fi 是否连在 2.4GHz、靠近主路由或插网线复测一次对比。"
+}
+if ($script:pubPingStatus -eq "RED") {
+    $findings += "局域网内段正常，瓶颈在公网出口、代理节点或后台上传占满上行。"
+    $actions += "关闭代理并暂停上传后复测，仍高延迟则保留证据联系运营商核查。"
+}
+if ($bgTxHigh) {
+    $findings += "本机接口持续上行（$bgTxMbps Mbps）：若非局域网串流/NAS 内网拷贝，可能是网盘/云备份占满公网上行。"
+    $actions += "在「任务管理器 -> 性能/进程」确认并暂停正在高上传的公网同步进程后复测。"
+}
+if ($watchSpike) {
+    $findings += "长时监控抓到间歇性 >=100ms 延迟尖刺，解释了偶发游戏跳 Ping 或会议卡顿。"
+    $actions += "对照网关与公网 P99 尾延迟锁定卡顿发生段。"
+}
+if ($hasProxyOrVpn) {
+    $findings += "本机开启了系统代理/PAC/VPN 隧道；若特定软件或 NAS 卡顿，重点核对代理是否绕过 192.168.0.0/16。"
+    $actions += "确认代理为绕过大陆与局域网模式（非全局），或关闭代理后复测。"
+}
+
 Write-Host ""
 Write-Host "【白话诊断】" -ForegroundColor Yellow
-if ($linkWarn) {
-    Write-Host "  真凶大概率在 4 芯网线或光猫/路由器百兆口（协商 100 Mbps）。"
-} elseif ($wiredUnused) {
-    Write-Host "  电脑插着有线网口 ($wiredAdapterName) 却仍走 Wi-Fi 上网，调整网卡跃点数即可立刻切回有线。"
-} elseif ($nicErrWarn) {
-    Write-Host "  物理层正在持续丢错误帧（伪千兆），多为劣质网线、水晶头接触不良或 USB 网卡掉帧，单线程吞吐会暴跌。"
-} elseif ($tcpAutoTuneDisabled) {
-    Write-Host "  Windows TCP 接收窗口自动调节被禁用，会严重限制单线程高带宽下载。"
-} elseif ($ipv6Blackhole) {
-    Write-Host "  发现 IPv6 黑洞：拿到公网 IPv6 地址但外网不通，浏览器会先等 IPv6 超时再回退 IPv4。"
-} elseif ($dnsStatus -eq "RED") {
-    Write-Host "  瓶颈在 DNS 解析过慢（$dnsSummary），表现为测速满速但打开网页/App 先转圈。"
-} elseif ($mtuBlackhole) {
-    Write-Host "  发现 MTU 黑洞（1464B 不通但 1400B 可通），常见于 PPPoE/VPN 未钳制 MSS。"
-} elseif ($bgTxHigh) {
-    Write-Host "  本机正在后台持续上传（$bgTxMbps Mbps），可能占满家用上行造成延迟飙升。"
-} elseif ($corpWifi) {
-    Write-Host "  当前处于企业或受控 Wi-Fi 环境（免给家用光猫/路由修改建议），重点排查代理分流与内网隔离。"
-} elseif ($script:gwPingStatus -eq "RED") {
-    Write-Host "  真凶在家里 Wi-Fi 或 Mesh 无线回程（本机到路由器这段已经高抖动/丢包）。"
-} elseif ($script:pubPingStatus -eq "RED") {
-    Write-Host "  局域网内段正常，瓶颈在公网出口、代理节点或后台上传占满上行。"
-} elseif ($watchSpike) {
-    Write-Host "  长时监控抓到间歇性 >100ms 延迟尖刺，解释了偶发游戏跳 Ping 或会议卡顿。"
-} elseif ($hasProxyOrVpn) {
-    Write-Host "  基础连通健康；若特定软件或 NAS 卡顿，重点排查代理是否开启全局或未绕过 192.168.0.0/16。"
+if ($findings.Count -eq 0) {
+    if ($corpWifi) {
+        Write-Host "  当前处于企业或受控 Wi-Fi 环境（免给家用光猫/路由修改建议），基础指标健康。"
+    } else {
+        Write-Host "  电脑端基础链路健康；若偶发卡顿未抓到可加 -Watch 30 统计 P95/P99 尾延迟。"
+    }
 } else {
-    Write-Host "  电脑端基础链路健康；若偶发卡顿未抓到可加 -Watch 30 统计 P95/P99 尾延迟。"
+    for ($idx = 0; $idx -lt $findings.Count; $idx++) {
+        Write-Host "  $($idx + 1). $($findings[$idx])"
+    }
 }
 
 Write-Host ""
 Write-Host "【建议下一步】" -ForegroundColor Green
-if ($linkWarn) {
-    Write-Host "  1. 先做这一项：检查网线是否为 8 芯六类线并插在光猫/路由器千兆口，换线后重跑本脚本验收。"
-} elseif ($wiredUnused) {
-    Write-Host "  1. 先做这一项：在「网络连接 -> 属性 -> IPv4 高级」取消自动跃点并给有线网卡设较小跃点数（或临时关 Wi-Fi）。"
-} elseif ($nicErrWarn) {
-    Write-Host "  1. 先做这一项：重插或更换六类网线 / USB 扩展坞，重跑脚本观察 PacketErrors 是否停止增长。"
-} elseif ($tcpAutoTuneDisabled) {
-    Write-Host "  1. 先做这一项：以管理员运行 `netsh int tcp set global autotuninglevel=normal` 后用任意测速网站（如 test.ustc.edu.cn / speedtest.net / speedtest.dayai.vip）复测单线程。"
-} elseif ($ipv6Blackhole) {
-    Write-Host "  1. 先做这一项：在网卡属性中临时取消勾选「Internet 协议版本 6 (TCP/IPv6)」后复测网页加载速度。"
-} elseif ($dnsStatus -eq "RED") {
-    Write-Host "  1. 先做这一项：将网卡 IPv4 DNS 临时设为 223.5.5.5，测试网页是否秒开。"
-} elseif ($mtuBlackhole) {
-    Write-Host "  1. 先做这一项：检查 VPN 客户端或路由器 PPPoE MTU（设为 1480/1492 并开启 MSS 钳制）。"
-} elseif ($bgTxHigh) {
-    Write-Host "  1. 先做这一项：在「任务管理器 -> 性能/进程」暂停正在高上传的网盘/同步/更新进程后复测。"
-} elseif ($corpWifi) {
-    Write-Host "  1. 先做这一项：保持公司无线不动，若特定服务卡顿优先核对系统代理或切换手机 5G 对比。"
-} elseif ($script:gwPingStatus -eq "RED" -or $script:gwPingStatus -eq "WARN") {
-    Write-Host "  1. 先做这一项：检查 Wi-Fi 是否连在 2.4GHz、靠近主路由或插网线复测一次对比。"
-} elseif ($hasProxyOrVpn) {
-    Write-Host "  1. 先做这一项：确认代理为绕过大陆与局域网模式（非全局），或关闭代理后复测。"
+if ($actions.Count -gt 0) {
+    Write-Host "  1. 先做这一项：$($actions[0])"
 } else {
     Write-Host "  1. 先做这一项：用任意常用测速工具（test.ustc.edu.cn / speedtest.net / speedtest.dayai.vip）测一次上下行与延迟；抓偶发卡顿可跑 -Watch 30。"
 }

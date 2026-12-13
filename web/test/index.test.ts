@@ -1,5 +1,38 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { handleRequest, maskIp } from "../src/index.ts";
+import {
+  calcGrade,
+  calcScore,
+  evaluateScenes,
+  interpret,
+  parsePlanMbps,
+  type SpeedMetrics,
+} from "../src/logic.ts";
+
+function makeMetrics(overrides: Partial<SpeedMetrics> = {}): SpeedMetrics {
+  return {
+    room: "客厅",
+    down: 360,
+    singleDown: 280,
+    singleRatio: 78,
+    up: 42,
+    idleAvg: 14,
+    idleJitter: 2,
+    loadedAvg: 24,
+    loadedMax: 32,
+    dlLoadedDelta: 10,
+    ulLoadedDelta: 12,
+    worstLoadDelta: 12,
+    loadedDelta: 10,
+    loadedTimedOut: false,
+    dlLoadedCount: 10,
+    ulLoadedCount: 8,
+    lossPct: 0,
+    ...overrides,
+  };
+}
 
 describe("maskIp", () => {
   it("masks trailing IPv4 octet", () => {
@@ -15,30 +48,154 @@ describe("maskIp", () => {
   });
 });
 
+describe("WiFidoctor pure diagnostic logic (src/logic.ts)", () => {
+  it("parses broadband plan strings cleanly", () => {
+    expect(parsePlanMbps("不确定")).toBe(0);
+    expect(parsePlanMbps(null)).toBe(0);
+    expect(parsePlanMbps("1000M")).toBe(1000);
+    expect(parsePlanMbps("300M")).toBe(300);
+  });
+
+  it("scores offline / 100% packet loss as 0, blocked, and all 4 scenes bad", () => {
+    const offline = makeMetrics({
+      down: 0,
+      singleDown: 0,
+      singleRatio: 0,
+      up: 0,
+      idleAvg: 0,
+      idleJitter: 0,
+      loadedAvg: 0,
+      loadedMax: 0,
+      dlLoadedDelta: 0,
+      ulLoadedDelta: 0,
+      worstLoadDelta: 0,
+      loadedDelta: 0,
+      loadedTimedOut: true,
+      lossPct: 100,
+    });
+    expect(calcScore(offline, 1000)).toBe(0);
+    expect(calcScore(offline, 0)).toBe(0);
+    const verdict = interpret(offline, { isMobile: true, currentPlan: "不确定" });
+    expect(verdict.tag).toBe("blocked");
+    const scenes = evaluateScenes(offline);
+    expect(scenes).toHaveLength(4);
+    expect(scenes.every((s) => s.level === "bad" && s.text === "易卡")).toBe(true);
+  });
+
+  it("marks empty loaded pings (loadedTimedOut) as Bufferbloat F and bloat verdict, never A+", () => {
+    const grade = calcGrade(0, true);
+    expect(grade.letter).toBe("F");
+    expect(grade.level).toBe("bad");
+    expect(grade.timedOut).toBe(true);
+
+    const m = makeMetrics({
+      dlLoadedDelta: 0,
+      ulLoadedDelta: 0,
+      worstLoadDelta: 0,
+      loadedTimedOut: true,
+    });
+    expect(calcScore(m, 0)).toBeLessThanOrEqual(72);
+    const verdict = interpret(m, { isMobile: false, currentPlan: "不确定" });
+    expect(verdict.tag).toBe("bloat");
+    expect(verdict.head).toContain("超时");
+    const scenes = evaluateScenes(m);
+    const gaming = scenes.find((s) => s.name === "手游");
+    const meeting = scenes.find((s) => s.name === "会议");
+    expect(gaming?.level).toBe("bad");
+    expect(meeting?.level).toBe("bad");
+  });
+
+  it("marks gaming scene as bad when idle latency is 280ms", () => {
+    const m = makeMetrics({ down: 120, up: 35, idleAvg: 280, idleJitter: 4, worstLoadDelta: 10 });
+    const scenes = evaluateScenes(m);
+    const gaming = scenes.find((s) => s.name === "手游");
+    expect(gaming?.level).toBe("bad");
+    expect(gaming?.text).toBe("易卡");
+  });
+
+  it("separates upload_failed (0 Mbps) and upload_low (< 6 Mbps) from ok and bloat", () => {
+    const upZero = makeMetrics({ down: 320, up: 0, worstLoadDelta: 8 });
+    expect(interpret(upZero, { isMobile: false, currentPlan: "不确定" }).tag).toBe("upload_failed");
+
+    const upLow = makeMetrics({ down: 320, up: 4.5, worstLoadDelta: 5, dlLoadedDelta: 5, ulLoadedDelta: 4 });
+    const lowVerdict = interpret(upLow, { isMobile: false, currentPlan: "不确定" });
+    expect(lowVerdict.tag).toBe("upload_low");
+    expect(lowVerdict.head).not.toContain("Bufferbloat");
+  });
+
+  it("aligns calcGrade D (60ms) with interpret bloat verdict threshold", () => {
+    expect(calcGrade(65, false).letter).toBe("D");
+    const m = makeMetrics({ worstLoadDelta: 65, ulLoadedDelta: 65, dlLoadedDelta: 15 });
+    expect(interpret(m, { isMobile: true, currentPlan: "不确定" }).tag).toBe("bloat");
+  });
+
+  it("triggers cap100 only on desktop for 86-102 Mbps and not on mobile", () => {
+    const desk100 = makeMetrics({ down: 100.2, singleDown: 95, singleRatio: 95 });
+    expect(interpret(desk100, { isMobile: false, currentPlan: "不确定" }).tag).toBe("cap100");
+    expect(interpret(desk100, { isMobile: false, currentPlan: "100M" }).tag).toBe("ok");
+
+    const mob92 = makeMetrics({ down: 92, singleDown: 80, singleRatio: 87 });
+    expect(interpret(mob92, { isMobile: true, currentPlan: "不确定" }).tag).not.toBe("cap100");
+  });
+
+  it("reports proxy exits honestly without claiming automatic bypass", () => {
+    const m = makeMetrics({ down: 380, up: 45 });
+    const v = interpret(m, {
+      isMobile: false,
+      currentPlan: "不确定",
+      metaInfo: { country: "US", asOrganization: "Cloudflare, Inc." },
+    });
+    expect(v.tag).toBe("ok");
+    expect(v.desc).not.toContain("已自动绕开测量");
+    expect(v.desc).toContain("受系统分流规则影响");
+  });
+
+  it("flags single-stream collapse when multi-stream is high but single-stream ratio < 35%", () => {
+    const m = makeMetrics({ down: 480, singleDown: 120, singleRatio: 25, up: 45 });
+    expect(interpret(m, { isMobile: false, currentPlan: "不确定" }).tag).toBe("single_drop");
+  });
+});
+
 describe("WiFidoctor Speedtest Worker routes", () => {
-  it("serves WiFidoctor-branded HTML with 3s speedtest and cross-platform installers", async () => {
+  it("serves WiFidoctor HTML with honest copy, security headers, verified CDNs, and valid Windows paths", async () => {
     const res = await handleRequest(new Request("https://speedtest.dayai.vip/"));
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("text/html");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(res.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(res.headers.get("Permissions-Policy")).toContain("camera=()");
+    expect(res.headers.get("Content-Security-Policy")).toContain("default-src 'self'");
+
     const html = await res.text();
     expect(html).toContain("WiFidoctor");
     expect(html).toContain("https://github.com/bxfzzti/WiFidoctor");
-    expect(html).toContain("3 秒出真相");
+    expect(html).toContain("几秒测清真实带宽");
+    expect(html).toContain("中科大对照");
+    expect(html).toContain("/apple-touch-icon.png");
+    expect(html).toContain("cdn.npmmirror.com");
+    expect(html).toContain("s4.zstatic.net");
+    expect(html).toContain("mbd.baidu.com");
     expect(html).toContain("git clone https://github.com/bxfzzti/WiFidoctor.git");
-    expect(html).toContain("raw.githubusercontent.com/bxfzzti/WiFidoctor/main/scripts/install.sh");
-    expect(html).toContain("raw.githubusercontent.com/bxfzzti/WiFidoctor/main/scripts/install.ps1");
+    expect(html).toContain("$env:TEMP\\wifidoctor_install.ps1");
+    expect(html).toContain("$env:TEMP\\diagnose_win.ps1");
     expect(html).toContain("https://github.com/bxfzzti/WiFidoctor/tree/main/web");
     expect(html).toContain("https://github.com/bxfzzti/WiFidoctor/blob/main/SECURITY.md");
     expect(html).toContain("无状态 Cloudflare Worker");
     expect(html).toContain("帮我优化一下网速");
+    expect(html).toContain("test.ustc.edu.cn");
+
+    expect(html).not.toContain("3 秒出真相");
+    expect(html).not.toContain("已自动绕开测量");
+    expect(html).not.toContain("lf3-cdn-tos.bytecdntp.com/");
+    expect(html).not.toContain("vcs.zijieapi.com");
     expect(html).not.toContain("NetDoctor");
     expect(html).not.toContain("home-network-troubleshooter-skill");
     expect(html).not.toContain("topo-grid");
-    expect(html).toContain("test.ustc.edu.cn");
     expect(html).not.toContain("net.dayai.vip");
   });
 
-  it("includes Apple Fluid UI physics, scrubbable wave chart, sticky speed bar, bottom sheet, and a11y media queries with valid script syntax", async () => {
+  it("includes Apple Fluid UI, progressive disclosure, live wave, modal clip lock, share API, and valid script syntax", async () => {
     const res = await handleRequest(new Request("https://speedtest.dayai.vip/"));
     const html = await res.text();
     for (const token of [
@@ -50,6 +207,10 @@ describe("WiFidoctor Speedtest Worker routes", () => {
       "stickySpeedBar",
       "roomPillTrack",
       "speedWaveSvg",
+      "renderChronoWave",
+      "moreDetails",
+      "modePills",
+      "btnShareCard",
       "sheetBackdrop",
       "apple-sheet",
       "prefers-reduced-motion",
@@ -58,12 +219,18 @@ describe("WiFidoctor Speedtest Worker routes", () => {
       "copyTextReliable",
       "copyFallback",
       "showToast",
+      "calcGrade",
+      "calcScore",
+      "evaluateScenes",
+      "interpret",
+      "loadedTimedOut",
     ]) {
       expect(html).toContain(token);
     }
     expect(html).toMatch(/touch-action:\s*manipulation/);
-    expect(html).toMatch(/\.btn-ai,\s*\.btn-sub\s*\{\s*flex:\s*(?:0 0 auto|none)/);
+    expect(html).toMatch(/overflow\s*=\s*"clip"/);
     expect(html).not.toContain("window.prompt(");
+    expect(html).not.toContain("/*__WIFIDOCTOR_LOGIC__*/");
 
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
     expect(scripts.length).toBeGreaterThanOrEqual(2);
@@ -72,55 +239,14 @@ describe("WiFidoctor Speedtest Worker routes", () => {
     }
   });
 
-  it("includes optional broadband plan, pain-point tags, single-thread check, and adaptive AI fallback prompt", async () => {
-    const res = await handleRequest(new Request("https://speedtest.dayai.vip/"));
-    const html = await res.text();
-    for (const token of [
-      "planPills",
-      "painPills",
-      "100M",
-      "200M",
-      "300M",
-      "500M",
-      "1000M",
-      "不确定",
-      "例行体检",
-      "速度跑不满",
-      "游戏跳 Ping",
-      "视频卡顿",
-      "偶发断流",
-      "纯只读、不改配置、不断网",
-      "--quick",
-      "仅在无终端权限",
-      "宽带套餐与痛点",
-      "mSingleSub",
-      "singleLeader",
-      "getUpBlob",
-      "单线程",
-      "占多线",
-      "mLoadSub",
-      "scoreTag",
-      "gradeTag",
-      "btnSaveCard",
-      "renderShareCard",
-      "renderVerdict",
-      "calcGrade",
-      "calcScore",
-      "ulLoadedDelta",
-      "套餐未跑满",
-    ]) {
-      expect(html).toContain(token);
-    }
-  });
-
-  it("supports Cache-Control, ETag, 304 Not Modified, and keeps /api/meta no-store", async () => {
+  it("supports Cache-Control s-maxage, weak ETag, 304 Not Modified, HEAD /, and HEAD /api/meta", async () => {
     const first = await handleRequest(new Request("https://speedtest.dayai.vip/"));
     expect(first.status).toBe(200);
-    expect(first.headers.get("Cache-Control")).toContain("public, max-age=300");
+    expect(first.headers.get("Cache-Control")).toContain("public, max-age=300, s-maxage=300");
     const etag = first.headers.get("ETag");
-    expect(etag).toBeTruthy();
+    expect(etag).toMatch(/^W\/"wfd-[0-9a-f]+"$/);
     const html = await first.text();
-    expect(Buffer.byteLength(html)).toBeLessThan(120000);
+    expect(Buffer.byteLength(html)).toBeLessThan(140000);
 
     const notMod = await handleRequest(
       new Request("https://speedtest.dayai.vip/", {
@@ -130,60 +256,140 @@ describe("WiFidoctor Speedtest Worker routes", () => {
     expect(notMod.status).toBe(304);
     expect(await notMod.text()).toBe("");
 
-    const meta = await handleRequest(new Request("https://speedtest.dayai.vip/api/meta"));
-    expect(meta.headers.get("Cache-Control")).toContain("no-store");
+    const headRoot = await handleRequest(new Request("https://speedtest.dayai.vip/", { method: "HEAD" }));
+    expect(headRoot.status).toBe(200);
+    expect(await headRoot.text()).toBe("");
+
+    const metaGet = await handleRequest(new Request("https://speedtest.dayai.vip/api/meta"));
+    expect(metaGet.status).toBe(200);
+    expect(metaGet.headers.get("Cache-Control")).toContain("no-store");
+
+    const metaHead = await handleRequest(new Request("https://speedtest.dayai.vip/api/meta", { method: "HEAD" }));
+    expect(metaHead.status).toBe(200);
+    expect(metaHead.headers.get("Cache-Control")).toContain("no-store");
+    expect(await metaHead.text()).toBe("");
   });
 
-  it("supports HEAD / with 200 status and empty body", async () => {
-    const res = await handleRequest(new Request("https://speedtest.dayai.vip/", { method: "HEAD" }));
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("");
+  it("serves real PNG /apple-touch-icon.png and SVG /icon.svg", async () => {
+    const svgRes = await handleRequest(new Request("https://speedtest.dayai.vip/icon.svg"));
+    expect(svgRes.status).toBe(200);
+    expect(svgRes.headers.get("Content-Type")).toContain("image/svg+xml");
+    expect(await svgRes.text()).toContain("<svg");
+
+    const pngRes = await handleRequest(new Request("https://speedtest.dayai.vip/apple-touch-icon.png"));
+    expect(pngRes.status).toBe(200);
+    expect(pngRes.headers.get("Content-Type")).toBe("image/png");
+    const bytes = new Uint8Array(await pngRes.arrayBuffer());
+    expect(bytes.length).toBeGreaterThan(500);
+    expect(Array.from(bytes.slice(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const pngHead = await handleRequest(
+      new Request("https://speedtest.dayai.vip/apple-touch-icon.png", { method: "HEAD" }),
+    );
+    expect(pngHead.status).toBe(200);
+    expect(await pngHead.text()).toBe("");
   });
 
-  it("serves /mac.sh, /win.ps1, /install.sh, and /install.ps1 with WiFidoctor branding", async () => {
-    const macGet = await handleRequest(new Request("https://speedtest.dayai.vip/mac.sh"));
-    expect(macGet.status).toBe(200);
-    const macBody = await macGet.text();
+  it("serves hardened /mac.sh, /win.ps1, /install.sh, and /install.ps1 with byte parity to repo scripts", async () => {
+    const macBody = await (await handleRequest(new Request("https://speedtest.dayai.vip/mac.sh"))).text();
     expect(macBody).toContain("WiFidoctor");
     expect(macBody).toContain("自动体检结论与下一步建议");
-    for (const tok of ["scutil --dns", "2400:3200::1", "netstat -ibn", "1464", "traceroute", "awdl0", "Enterprise", "119.29.29.29", "1.1.1.1", "--watch", "P95", "systemextensionsctl", "DFS", "Ierrs", "--lan", "arp -an", "随机MAC", "Other Local Wi-Fi Networks", "223.5.5.5 直连受限", "run_ping6_bounded"]) {
+    for (const tok of [
+      "scutil --dns",
+      "2400:3200::1",
+      "netstat -ibn",
+      "1464",
+      "traceroute",
+      "awdl0",
+      "Enterprise",
+      "119.29.29.29",
+      "1.1.1.1",
+      "--watch",
+      "P95",
+      "systemextensionsctl",
+      "DFS",
+      "Ierrs",
+      "--lan",
+      "arp -an",
+      "随机MAC",
+      "ISP_10_OR_DOUBLE_NAT",
+      "FINDINGS+=(",
+      "wd-",
+      "run_ping6_bounded",
+    ]) {
       expect(macBody).toContain(tok);
     }
     expect(macBody).not.toContain("perl -e");
 
-    const winGet = await handleRequest(new Request("https://speedtest.dayai.vip/win.ps1"));
-    expect(winGet.status).toBe(200);
-    const winBody = await winGet.text();
+    const winBody = await (await handleRequest(new Request("https://speedtest.dayai.vip/win.ps1"))).text();
     expect(winBody).toContain("WiFidoctor");
     expect(winBody).toContain("https://github.com/bxfzzti/WiFidoctor");
-    for (const tok of ["Resolve-DnsName", "2400:3200::1", "Get-NetAdapterStatistics", "1464", "tracert", "Enterprise", "119.29.29.29", "1.1.1.1", "-Watch", "autotuninglevel", "InboundPacketErrors", "Killer", "-Lan", "Get-NetNeighbor", "随机MAC"]) {
+    for (const tok of [
+      "Resolve-DnsName",
+      "2400:3200::1",
+      "Get-NetAdapterStatistics",
+      "1464",
+      "tracert",
+      "Enterprise",
+      "119.29.29.29",
+      "1.1.1.1",
+      "-Watch",
+      "autotuninglevel",
+      "InboundPacketErrors",
+      "Killer",
+      "-Lan",
+      "Get-NetNeighbor",
+      "随机MAC",
+      "AutoConfigURL",
+      "ISP_10_OR_DOUBLE_NAT",
+      "SendPingAsync",
+    ]) {
       expect(winBody).toContain(tok);
     }
+    expect(winBody).not.toContain("`netsh");
 
-    const instSh = await handleRequest(new Request("https://speedtest.dayai.vip/install.sh"));
-    expect(instSh.status).toBe(200);
-    const instShBody = await instSh.text();
-    expect(instShBody).toContain("https://github.com/bxfzzti/WiFidoctor.git");
+    const instShBody = await (await handleRequest(new Request("https://speedtest.dayai.vip/install.sh"))).text();
+    expect(instShBody).toContain("archive/refs/heads/main.tar.gz");
+    expect(instShBody).toContain("--target");
     expect(instShBody).toContain("WiFidoctor Skill");
     expect(instShBody).toContain("安装完成");
 
-    const instPs1 = await handleRequest(new Request("https://speedtest.dayai.vip/install.ps1"));
-    expect(instPs1.status).toBe(200);
-    const instPs1Body = await instPs1.text();
+    const instPs1Body = await (await handleRequest(new Request("https://speedtest.dayai.vip/install.ps1"))).text();
     expect(instPs1Body).toContain("https://github.com/bxfzzti/WiFidoctor/archive/refs/heads/main.zip");
     expect(instPs1Body).toContain("WiFidoctor Skill");
     expect(instPs1Body).toContain("安装完成");
 
-    const instPs1Head = await handleRequest(new Request("https://speedtest.dayai.vip/install.ps1", { method: "HEAD" }));
+    const instPs1Head = await handleRequest(
+      new Request("https://speedtest.dayai.vip/install.ps1", { method: "HEAD" }),
+    );
     expect(instPs1Head.status).toBe(200);
     expect(await instPs1Head.text()).toBe("");
-  });
 
-  it("serves SVG icon on GET /icon.svg", async () => {
-    const getRes = await handleRequest(new Request("https://speedtest.dayai.vip/icon.svg"));
-    expect(getRes.status).toBe(200);
-    expect(getRes.headers.get("Content-Type")).toContain("image/svg+xml");
-    expect(await getRes.text()).toContain("<svg");
+    // Byte-for-byte parity check (including UTF-8 BOM on .ps1) when run inside or alongside the WiFidoctor repo
+    const candidates = [
+      resolve(process.cwd(), ".."),
+      "/Users/xxqq/.gemini/antigravity/scratch/home-network-troubleshooter-skill",
+    ];
+    const repoRoot = candidates.find((d) =>
+      existsSync(resolve(d, "skills/home-network-troubleshooter/scripts/diagnose_mac.sh")),
+    );
+    if (repoRoot) {
+      const checks: Array<[string, string, boolean]> = [
+        ["/mac.sh", "skills/home-network-troubleshooter/scripts/diagnose_mac.sh", false],
+        ["/win.ps1", "skills/home-network-troubleshooter/scripts/diagnose_win.ps1", true],
+        ["/install.sh", "scripts/install.sh", false],
+        ["/install.ps1", "scripts/install.ps1", true],
+      ];
+      for (const [route, relPath, expectBom] of checks) {
+        const res = await handleRequest(new Request(`https://speedtest.dayai.vip${route}`));
+        const wireBytes = new Uint8Array(await res.arrayBuffer());
+        const diskBytes = new Uint8Array(readFileSync(resolve(repoRoot, relPath)));
+        if (expectBom) {
+          expect(Array.from(wireBytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+        }
+        expect(Buffer.compare(wireBytes, diskBytes)).toBe(0);
+      }
+    }
   });
 
   it("returns masked meta info on GET /api/meta", async () => {

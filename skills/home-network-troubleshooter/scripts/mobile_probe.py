@@ -4,7 +4,7 @@ Zero-dependency on-demand LAN mobile speed & room probe server.
 Python 3.8+ standard library only.
 
 Usage:
-  python3 mobile_probe.py [--port 0] [--timeout 300] [--out /tmp/home_net_mobile_probe.json] [--qr-png /tmp/home_net_mobile_probe_qr.png] [--no-qr]
+  python3 mobile_probe.py [--port 0] [--timeout 300] [--out <temp>/home_net_mobile_probe.json] [--qr-png <temp>/home_net_mobile_probe_qr.png] [--no-qr]
 """
 
 from __future__ import annotations
@@ -542,6 +542,30 @@ def detect_host_link() -> Dict[str, str]:
                 else:
                     info["link_type"] = "wired"
                     info["link_label"] = f"主机当前为有线直连 ({iface})：测得即为纯手机 Wi-Fi 真实吞吐"
+        elif sys_name == "Windows":
+            ps_cmd = (
+                "$r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue "
+                "| Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1; "
+                "if ($r) { $a = Get-NetAdapter -InterfaceIndex $r.InterfaceIndex -ErrorAction SilentlyContinue; "
+                "if ($a) { \"$($a.Name)|$($a.PhysicalMediaType)|$($a.InterfaceDescription)\" } }"
+            )
+            ps_out = subprocess.check_output(
+                ["powershell", "-NoProfile", "-Command", ps_cmd],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=3,
+            ).strip()
+            if "|" in ps_out:
+                parts = ps_out.split("|", 2)
+                name = parts[0].strip()
+                media = (parts[1] + " " + parts[2]).lower()
+                info["interface"] = name
+                if any(k in media for k in ("802.11", "wireless", "wi-fi", "wlan")):
+                    info["link_type"] = "wifi"
+                    info["link_label"] = f"主机当前连 Wi-Fi ({name})：结果为双无线叠加，适合做各房间相对对比"
+                else:
+                    info["link_type"] = "wired"
+                    info["link_label"] = f"主机当前为有线直连 ({name})：测得即为纯手机 Wi-Fi 真实吞吐"
     except Exception:
         pass
     return info
@@ -555,147 +579,161 @@ _HTML_TEMPLATE = """<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <title>家庭内网 Wi-Fi 实测探针</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>WiFidoctor · 局域网 Wi-Fi 实测探针</title>
   <style>
     :root {
-      --bg: #0b1120;
-      --card: #131c31;
-      --border: #23304d;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --good: #22c55e;
-      --warn: #f59e0b;
-      --bad: #ef4444;
+      --bg: #000000;
+      --card: rgba(17, 18, 22, 0.92);
+      --surface: rgba(255, 255, 255, 0.045);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f5f5f7;
+      --muted: #86868b;
+      --accent: #2997ff;
+      --good: #30d158;
+      --warn: #ff9f0a;
+      --bad: #ff453a;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0;
-      padding: 14px;
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
-      background: var(--bg);
+      padding: max(14px, env(safe-area-inset-top)) 14px max(20px, env(safe-area-inset-bottom));
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      background: radial-gradient(circle at 50% -10%, rgba(41, 151, 255, 0.14), transparent 52%), var(--bg);
       color: var(--text);
-      line-height: 1.45;
+      line-height: 1.48;
+      -webkit-font-smoothing: antialiased;
     }
     .wrap { max-width: 520px; margin: 0 auto; }
     .banner {
       display: none;
-      background: #422006;
-      border: 1px solid #d97706;
-      color: #fde68a;
-      border-radius: 10px;
-      padding: 10px 12px;
+      background: rgba(255, 159, 10, 0.14);
+      border: 1px solid rgba(255, 159, 10, 0.42);
+      color: #ffd599;
+      border-radius: 14px;
+      padding: 12px 14px;
       font-size: 13px;
       margin-bottom: 12px;
     }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px;
+      border-radius: 18px;
+      padding: 16px;
       margin-bottom: 12px;
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
     }
-    h1 { font-size: 18px; margin: 0 0 6px 0; }
-    .sub { font-size: 12.5px; color: var(--muted); }
+    h1 { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 6px 0; }
+    .sub { font-size: 13px; color: var(--muted); }
     .badge {
       display: inline-block;
-      margin-top: 8px;
-      padding: 5px 9px;
-      border-radius: 8px;
+      margin-top: 10px;
+      padding: 6px 10px;
+      border-radius: 999px;
       font-size: 12px;
-      background: #172554;
-      color: #93c5fd;
-      border: 1px solid #1d4ed8;
+      background: rgba(41, 151, 255, 0.14);
+      color: #8cc9ff;
+      border: 1px solid rgba(41, 151, 255, 0.35);
     }
     .badge.wifi {
-      background: #451a03;
-      color: #fcd34d;
-      border-color: #b45309;
+      background: rgba(255, 159, 10, 0.14);
+      color: #ffd599;
+      border-color: rgba(255, 159, 10, 0.42);
     }
-    .rooms { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 8px; }
+    .rooms { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 10px; }
     .pill {
+      min-height: 44px;
       border: 1px solid var(--border);
-      background: #0f172a;
+      background: var(--surface);
       color: var(--text);
       border-radius: 999px;
-      padding: 6px 12px;
-      font-size: 13px;
+      padding: 8px 15px;
+      font-size: 14px;
       cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
     }
     .pill.active {
-      background: #0284c7;
-      border-color: #38bdf8;
+      background: #0071e3;
+      border-color: var(--accent);
+      color: #fff;
       font-weight: 600;
     }
     input[type="text"], input[type="number"] {
       width: 100%;
-      background: #0f172a;
+      min-height: 44px;
+      background: var(--surface);
       border: 1px solid var(--border);
       color: var(--text);
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 14px;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 15px;
     }
     .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
     button.primary {
-      background: linear-gradient(135deg, #0284c7, #2563eb);
+      min-height: 48px;
+      background: linear-gradient(180deg, #0077ed, #0066cc);
       color: #fff;
       border: none;
-      border-radius: 10px;
-      padding: 12px 10px;
+      border-radius: 999px;
+      padding: 12px 14px;
       font-size: 15px;
       font-weight: 600;
       cursor: pointer;
+      touch-action: manipulation;
     }
     button.secondary {
-      background: #1e293b;
+      min-height: 48px;
+      background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 10px;
+      border-radius: 999px;
+      padding: 12px 14px;
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
+      touch-action: manipulation;
     }
-    button:disabled { opacity: 0.55; }
-    .status { font-size: 13px; color: var(--accent); margin-top: 10px; min-height: 18px; }
+    button:disabled { opacity: 0.5; }
+    .status { font-size: 13px; color: var(--accent); margin-top: 12px; min-height: 20px; }
     .metrics {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
-      margin-top: 10px;
+      margin-top: 12px;
     }
     .metric {
-      background: #0f172a;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px;
+      border-radius: 14px;
+      padding: 12px;
     }
     .metric .label { font-size: 12px; color: var(--muted); }
-    .metric .val { font-size: 22px; font-weight: 700; margin-top: 2px; }
-    .metric .unit { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 2px; }
+    .metric .val { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 3px; }
+    .metric .unit { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 3px; }
     .verdict {
-      margin-top: 10px;
-      padding: 9px 11px;
-      border-radius: 10px;
-      font-size: 13px;
-      background: #0f172a;
+      margin-top: 12px;
+      padding: 11px 13px;
+      border-radius: 14px;
+      font-size: 13.5px;
+      background: var(--surface);
       border: 1px solid var(--border);
     }
     canvas {
       width: 100%;
-      height: 110px;
-      background: #0f172a;
+      height: 116px;
+      background: rgba(0, 0, 0, 0.55);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 14px;
       margin-top: 10px;
       display: block;
     }
-    table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
-    th, td { border-bottom: 1px solid var(--border); padding: 7px 4px; text-align: left; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+    th, td { border-bottom: 1px solid var(--border); padding: 9px 4px; text-align: left; }
     th { color: var(--muted); font-weight: 500; }
-    details summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--accent); }
+    details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 600; color: var(--accent); touch-action: manipulation; }
     .pub-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 10px 0; }
     a { color: var(--accent); text-decoration: none; }
   </style>
@@ -797,9 +835,21 @@ _HTML_TEMPLATE = """<!doctype html>
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-  async function singlePing() {
+  function escHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  async function singlePing(signal) {
     const t0 = performance.now();
-    const res = await fetch(`${BASE}/api/ping?t=${Date.now()}_${Math.random()}`, { cache: "no-store" });
+    const res = await fetch(`${BASE}/api/ping?t=${Date.now()}_${Math.random()}`, {
+      cache: "no-store",
+      signal
+    });
     if (!res.ok) throw new Error("ping failed");
     await res.text();
     return performance.now() - t0;
@@ -834,8 +884,8 @@ _HTML_TEMPLATE = """<!doctype html>
     const pingTimer = setInterval(async () => {
       if (!running) return;
       try {
-        const ms = await singlePing();
-        loadedPings.push(ms);
+        const ms = await singlePing(controller.signal);
+        if (running) loadedPings.push(ms);
       } catch (_) {}
     }, 280);
 
@@ -872,16 +922,24 @@ _HTML_TEMPLATE = """<!doctype html>
     clearInterval(pingTimer);
     const elapsedSec = Math.max(0.5, (performance.now() - (warmupEndedAt || tStart + warmupMs)) / 1000);
     const mbps = +((countedBytes * 8) / (elapsedSec * 1e6)).toFixed(1);
-    return { mbps, loaded: stats(loadedPings) };
+    const loadedTimedOut = loadedPings.length === 0;
+    return { mbps, loaded: stats(loadedPings), loadedCount: loadedPings.length, loadedTimedOut };
   }
 
-  // Upload test with pre-allocated 2MB chunk (no per-loop allocations)
-  const uploadChunk = new Uint8Array(2 * 1024 * 1024);
-  for (let off = 0; off < uploadChunk.length; off += 65536) {
-    crypto.getRandomValues(uploadChunk.subarray(off, off + 65536));
+  // Lazy-allocated 512KB upload chunk so weak Wi-Fi (< 5 Mbps) still finishes chunks within 3s
+  let _uploadChunk = null;
+  function getUploadChunk() {
+    if (!_uploadChunk) {
+      _uploadChunk = new Uint8Array(512 * 1024);
+      for (let off = 0; off < _uploadChunk.length; off += 65536) {
+        crypto.getRandomValues(_uploadChunk.subarray(off, off + 65536));
+      }
+    }
+    return _uploadChunk;
   }
 
   async function measureUpload() {
+    const chunk = getUploadChunk();
     const controller = new AbortController();
     const totalMs = 3000;
     const tStart = performance.now();
@@ -898,11 +956,11 @@ _HTML_TEMPLATE = """<!doctype html>
         try {
           const res = await fetch(`${BASE}/api/upload?r=${Math.random()}`, {
             method: "POST",
-            body: uploadChunk,
+            body: chunk,
             signal: controller.signal,
             cache: "no-store"
           });
-          if (res.ok) totalBytes += uploadChunk.byteLength;
+          if (res.ok) totalBytes += chunk.byteLength;
         } catch (_) {
           if (!running) break;
         }
@@ -915,10 +973,9 @@ _HTML_TEMPLATE = """<!doctype html>
     return +((totalBytes * 8) / (elapsedSec * 1e6)).toFixed(1);
   }
 
-  function renderVerdict(down, up, idle, loaded) {
+  function renderVerdict(down, up, idle, loaded, loadedTimedOut, idleLost) {
     const box = document.getElementById("verdictBox");
     box.style.display = "block";
-    const delta = +(loaded.avg - idle.avg).toFixed(1);
     let msg = "";
     if (down < 65) {
       msg = `当前点位内网下载仅 ${down} Mbps：极可能粘在 2.4GHz 频段或隔墙过厚，手机无线侧已成瓶颈。`;
@@ -927,8 +984,16 @@ _HTML_TEMPLATE = """<!doctype html>
     } else {
       msg = `当前点位内网 ${down} Mbps（上传 ${up} Mbps）：手机局域网 Wi-Fi 吞吐充足${HOST_LINK_TYPE === "wifi" ? "（注意主机也连 Wi-Fi，实际单跳能力通常更高）" : ""}。`;
     }
-    if (delta > 35 || loaded.max > 80) {
-      msg += ` 负载时延迟飙升 +${delta} ms（峰值 ${loaded.max} ms），游戏/通话在并发下载时易 460ms 卡顿。`;
+    if (idleLost > 0) {
+      msg += ` 空闲探针丢包 ${idleLost}/10 次，当前点位无线连接不稳。`;
+    }
+    if (loadedTimedOut) {
+      msg += " 下载并发期间探针 Ping 全部超时，存在严重排队拥塞/Bufferbloat，游戏或通话极易断流卡顿。";
+    } else {
+      const delta = +Math.max(0, loaded.avg - idle.avg).toFixed(1);
+      if (delta > 35 || loaded.max > 80) {
+        msg += ` 负载时延迟飙升 +${delta} ms（峰值 ${loaded.max} ms），游戏/通话在并发下载时易 460ms 卡顿。`;
+      }
     }
     box.textContent = msg;
   }
@@ -937,13 +1002,16 @@ _HTML_TEMPLATE = """<!doctype html>
     const tb = document.getElementById("historyBody");
     if (!rows || !rows.length) return;
     tb.innerHTML = rows.map(r => {
+      const safeRoom = escHtml(r.room);
       if (r.kind === "walk") {
-        return `<tr><td>${r.room} (走动)</td><td colspan="2">采样 ${r.samples} 次 / 尖刺 ${r.spikes} 次</td><td>${r.idle_avg_ms} / 峰值 ${r.max_ms} ms</td></tr>`;
+        return `<tr><td>${safeRoom} (走动)</td><td colspan="2">采样 ${Number(r.samples || 0)} 次 / 尖刺 ${Number(r.spikes || 0)} 次</td><td>${escHtml(r.idle_avg_ms)} / 峰值 ${escHtml(r.max_ms)} ms</td></tr>`;
       }
       if (r.kind === "public_ref") {
-        return `<tr><td>外网对照 (${r.room})</td><td>${r.down_mbps || "-"} M</td><td>${r.up_mbps || "-"} M</td><td>${r.idle_avg_ms || "-"} ms</td></tr>`;
+        return `<tr><td>外网对照 (${safeRoom})</td><td>${escHtml(r.down_mbps ?? "-")} M</td><td>${escHtml(r.up_mbps ?? "-")} M</td><td>${escHtml(r.idle_avg_ms ?? "-")} ms</td></tr>`;
       }
-      return `<tr><td>${r.room}</td><td>${r.down_mbps} M</td><td>${r.up_mbps} M</td><td>${r.idle_avg_ms} / ${r.loaded_avg_ms} ms</td></tr>`;
+      const loadedTxt = r.loaded_timed_out ? "超时" : `${escHtml(r.loaded_avg_ms)} ms`;
+      const idleTxt = r.idle_lost >= 10 ? "丢包" : escHtml(r.idle_avg_ms);
+      return `<tr><td>${safeRoom}</td><td>${escHtml(r.down_mbps)} M</td><td>${escHtml(r.up_mbps)} M</td><td>${idleTxt} / ${loadedTxt}</td></tr>`;
     }).join("");
   }
 
@@ -970,24 +1038,40 @@ _HTML_TEMPLATE = """<!doctype html>
     try {
       statusEl.textContent = `[${room}] 第 1/3 步：测量空闲延迟与抖动...`;
       const pings = [];
+      let idleLost = 0;
       for (let i = 0; i < 11; i++) {
-        const ms = await singlePing();
-        if (i > 0) pings.push(ms); // discard first warmup ping
+        try {
+          const pc = new AbortController();
+          const pt = setTimeout(() => pc.abort(), 1800);
+          const ms = await singlePing(pc.signal);
+          clearTimeout(pt);
+          if (i > 0) pings.push(ms); // discard first warmup ping
+        } catch (_) {
+          if (i > 0) idleLost += 1;
+        }
         await sleep(60);
       }
       const idle = stats(pings);
-      document.getElementById("mPing").innerHTML = `${idle.avg}<span class="unit">ms (抖动 ${idle.jitter})</span>`;
+      if (pings.length === 0) {
+        document.getElementById("mPing").innerHTML = `超时<span class="unit">丢包 100%</span>`;
+      } else {
+        document.getElementById("mPing").innerHTML = `${idle.avg}<span class="unit">ms (抖动 ${idle.jitter}${idleLost ? ` / 丢包 ${idleLost}` : ""})</span>`;
+      }
 
       statusEl.textContent = `[${room}] 第 2/3 步：测量内网下载与并发负载延迟...`;
       const dl = await measureDownload();
       document.getElementById("mDown").innerHTML = `${dl.mbps}<span class="unit">Mbps</span>`;
-      document.getElementById("mLoad").innerHTML = `${dl.loaded.avg}<span class="unit">ms (峰值 ${dl.loaded.max})</span>`;
+      if (dl.loadedTimedOut) {
+        document.getElementById("mLoad").innerHTML = `超时<span class="unit">严重拥塞</span>`;
+      } else {
+        document.getElementById("mLoad").innerHTML = `${dl.loaded.avg}<span class="unit">ms (峰值 ${dl.loaded.max})</span>`;
+      }
 
       statusEl.textContent = `[${room}] 第 3/3 步：测量内网上传速度...`;
       const upMbps = await measureUpload();
       document.getElementById("mUp").innerHTML = `${upMbps}<span class="unit">Mbps</span>`;
 
-      renderVerdict(dl.mbps, upMbps, idle, dl.loaded);
+      renderVerdict(dl.mbps, upMbps, idle, dl.loaded, dl.loadedTimedOut, idleLost);
       await saveReport({
         kind: "lan_speed",
         room,
@@ -995,8 +1079,10 @@ _HTML_TEMPLATE = """<!doctype html>
         up_mbps: upMbps,
         idle_avg_ms: idle.avg,
         idle_jitter_ms: idle.jitter,
-        loaded_avg_ms: dl.loaded.avg,
-        loaded_max_ms: dl.loaded.max,
+        idle_lost: idleLost,
+        loaded_avg_ms: dl.loadedTimedOut ? null : dl.loaded.avg,
+        loaded_max_ms: dl.loadedTimedOut ? null : dl.loaded.max,
+        loaded_timed_out: dl.loadedTimedOut,
         ua: navigator.userAgent.slice(0, 120)
       });
       statusEl.textContent = `[${room}] 实测完成，结果已自动回传给电脑上的 AI。`;
@@ -1344,11 +1430,15 @@ def make_handler(state: ProbeState):
                 kind = item.get("kind", "unknown")
                 room = item.get("room", "-")
                 if kind == "lan_speed":
+                    load_desc = (
+                        "超时/严重拥塞"
+                        if item.get("loaded_timed_out")
+                        else f"{item.get('loaded_avg_ms')} ms (峰值 {item.get('loaded_max_ms')} ms)"
+                    )
                     print(
                         f"[RESULT #{count}] 位置={room} | 下载={item.get('down_mbps')} Mbps | "
                         f"上传={item.get('up_mbps')} Mbps | 空闲延迟={item.get('idle_avg_ms')} ms "
-                        f"(抖动 {item.get('idle_jitter_ms')} ms) | 负载延迟={item.get('loaded_avg_ms')} ms "
-                        f"(峰值 {item.get('loaded_max_ms')} ms)",
+                        f"(抖动 {item.get('idle_jitter_ms')} ms, 丢包 {item.get('idle_lost', 0)}/10) | 负载延迟={load_desc}",
                         flush=True,
                     )
                 else:
@@ -1362,13 +1452,21 @@ def make_handler(state: ProbeState):
 
 
 def main() -> int:
+    tmp_root = tempfile.gettempdir()
+    default_out = os.path.join(tmp_root, "home_net_mobile_probe.json")
+    default_qr = os.path.join(tmp_root, "home_net_mobile_probe_qr.png")
+
     parser = argparse.ArgumentParser(description="On-demand LAN mobile Wi-Fi speed probe server")
     parser.add_argument("--port", type=int, default=0, help="TCP port (default: 0 auto)")
     parser.add_argument("--timeout", type=int, default=300, help="Idle auto-shutdown seconds (default: 300)")
-    parser.add_argument("--out", default="/tmp/home_net_mobile_probe.json", help="JSON output file path")
-    parser.add_argument("--qr-png", default="/tmp/home_net_mobile_probe_qr.png", help="QR PNG output path")
+    parser.add_argument("--out", default=default_out, help="JSON output file path")
+    parser.add_argument("--qr-png", default=default_qr, help="QR PNG output path")
     parser.add_argument("--no-qr", action="store_true", help="Do not print terminal QR code")
     args = parser.parse_args()
+
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    if args.qr_png:
+        Path(args.qr_png).parent.mkdir(parents=True, exist_ok=True)
 
     lan_ip = detect_lan_ip()
     host_info = detect_host_link()
@@ -1407,6 +1505,8 @@ def main() -> int:
     print(f"结果保存路径: {args.out}", flush=True)
     if args.qr_png:
         print(f"二维码图片: {args.qr_png}", flush=True)
+    if platform.system() == "Windows":
+        print("提示：若手机无法打开页面，请在 Windows 防火墙弹窗点击「允许访问（专用网络）」。", flush=True)
     print(f"无操作将在 {args.timeout} 秒后自动关闭。", flush=True)
 
     if not args.no_qr:

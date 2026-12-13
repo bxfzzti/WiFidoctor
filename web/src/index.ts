@@ -1,3 +1,4 @@
+import { APPLE_TOUCH_ICON_PNG_BASE64 } from "./iconPng.ts";
 import { SPEEDTEST_HTML } from "./ui.ts";
 
 const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
@@ -20,11 +21,39 @@ const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" 
   <circle cx="64" cy="24" r="4.5" fill="#30d158"/>
 </svg>`;
 
-const CACHEABLE_PATHS = new Set(["/", "/icon.svg", "/mac.sh", "/win.ps1", "/install.sh", "/install.ps1"]);
+const BASE_SECURITY_HEADERS: Record<string, string> = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+};
+
+const HTML_CSP =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'";
+
+const CACHEABLE_PATHS = new Set([
+  "/",
+  "/icon.svg",
+  "/apple-touch-icon.png",
+  "/mac.sh",
+  "/win.ps1",
+  "/install.sh",
+  "/install.ps1",
+]);
 const etagMemo = new Map<string, string>();
+let cachedPngBuffer: ArrayBuffer | null = null;
+
+function getAppleTouchIconBytes(): ArrayBuffer {
+  if (cachedPngBuffer) return cachedPngBuffer;
+  const bin = atob(APPLE_TOUCH_ICON_PNG_BASE64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  cachedPngBuffer = out.buffer;
+  return cachedPngBuffer;
+}
 
 /**
- * Compute a deterministic strong ETag using dual FNV-1a 32-bit digests.
+ * Compute a deterministic weak ETag (preserved through edge gzip/brotli compression).
  */
 export function computeEtag(content: string): string {
   let h1 = 0x811c9dc5;
@@ -36,8 +65,10 @@ export function computeEtag(content: string): string {
     h2 ^= ch ^ (i & 0xff);
     h2 = Math.imul(h2, 0x85ebca6b);
   }
-  return `"wfd-${(h1 >>> 0).toString(16)}${(h2 >>> 0).toString(16)}"`;
+  return `W/"wfd-${(h1 >>> 0).toString(16)}${(h2 >>> 0).toString(16)}"`;
 }
+
+const BUILD_VERSION_KEY = computeEtag(SPEEDTEST_HTML).replace(/[^a-zA-Z0-9-]/g, "");
 
 function getCachedEtag(key: string, content: string): string {
   let tag = etagMemo.get(key);
@@ -69,6 +100,7 @@ function cachedTextResponse(
 ): Response {
   const etag = getCachedEtag(key, body);
   const headers: Record<string, string> = {
+    ...BASE_SECURITY_HEADERS,
     "Content-Type": contentType,
     "Cache-Control": cacheControl,
     ETag: etag,
@@ -78,6 +110,27 @@ function cachedTextResponse(
     return new Response(null, { status: 304, headers });
   }
   return new Response(request.method === "HEAD" ? null : body, { status: 200, headers });
+}
+
+function cachedBinaryResponse(
+  request: Request,
+  key: string,
+  bytes: ArrayBuffer,
+  etagSeed: string,
+  contentType: string,
+  cacheControl: string,
+): Response {
+  const etag = getCachedEtag(key, etagSeed);
+  const headers: Record<string, string> = {
+    ...BASE_SECURITY_HEADERS,
+    "Content-Type": contentType,
+    "Cache-Control": cacheControl,
+    ETag: etag,
+  };
+  if (matchesIfNoneMatch(request.headers.get("If-None-Match"), etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(request.method === "HEAD" ? null : bytes, { status: 200, headers });
 }
 
 /**
@@ -100,27 +153,31 @@ export function maskIp(ip: string | null): string {
   return "masked";
 }
 
-function noStoreJson(data: unknown, status = 200): Response {
-  return Response.json(data, {
-    status,
-    headers: {
-      "Cache-Control": "no-store, no-cache, must-revalidate",
-    },
-  });
+function noStoreJson(data: unknown, status = 200, headOnly = false): Response {
+  const headers: Record<string, string> = {
+    ...BASE_SECURITY_HEADERS,
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+  };
+  return new Response(headOnly ? null : JSON.stringify(data), { status, headers });
 }
 
 function handleMeta(request: Request): Response {
   const cf = (request as Request & { cf?: Record<string, unknown> }).cf ?? {};
   const clientIp = request.headers.get("CF-Connecting-IP");
-  return noStoreJson({
-    ipMasked: maskIp(clientIp),
-    colo: typeof cf.colo === "string" ? cf.colo : "LOCAL",
-    country: typeof cf.country === "string" ? cf.country : "",
-    region: typeof cf.region === "string" ? cf.region : "",
-    city: typeof cf.city === "string" ? cf.city : "",
-    asn: typeof cf.asn === "number" ? cf.asn : null,
-    asOrganization: typeof cf.asOrganization === "string" ? cf.asOrganization : "",
-  });
+  return noStoreJson(
+    {
+      ipMasked: maskIp(clientIp),
+      colo: typeof cf.colo === "string" ? cf.colo : "LOCAL",
+      country: typeof cf.country === "string" ? cf.country : "",
+      region: typeof cf.region === "string" ? cf.region : "",
+      city: typeof cf.city === "string" ? cf.city : "",
+      asn: typeof cf.asn === "number" ? cf.asn : null,
+      asOrganization: typeof cf.asOrganization === "string" ? cf.asOrganization : "",
+    },
+    200,
+    request.method === "HEAD",
+  );
 }
 
 /**
@@ -136,16 +193,42 @@ export async function handleRequest(request: Request): Promise<Response> {
       "/",
       SPEEDTEST_HTML,
       "text/html; charset=utf-8",
-      "public, max-age=300, stale-while-revalidate=86400",
-      { Vary: "Accept-Encoding" },
+      "public, max-age=300, s-maxage=300, stale-while-revalidate=3600",
+      {
+        Vary: "Accept-Encoding",
+        "Content-Security-Policy": HTML_CSP,
+      },
     );
   }
 
   if (isRead && url.pathname === "/icon.svg") {
-    return cachedTextResponse(request, "/icon.svg", ICON_SVG, "image/svg+xml; charset=utf-8", "public, max-age=86400");
+    return cachedTextResponse(
+      request,
+      "/icon.svg",
+      ICON_SVG,
+      "image/svg+xml; charset=utf-8",
+      "public, max-age=86400, s-maxage=86400",
+    );
   }
 
-  if (isRead && (url.pathname === "/mac.sh" || url.pathname === "/win.ps1" || url.pathname === "/install.sh" || url.pathname === "/install.ps1")) {
+  if (isRead && url.pathname === "/apple-touch-icon.png") {
+    return cachedBinaryResponse(
+      request,
+      "/apple-touch-icon.png",
+      getAppleTouchIconBytes(),
+      APPLE_TOUCH_ICON_PNG_BASE64,
+      "image/png",
+      "public, max-age=86400, s-maxage=86400",
+    );
+  }
+
+  if (
+    isRead &&
+    (url.pathname === "/mac.sh" ||
+      url.pathname === "/win.ps1" ||
+      url.pathname === "/install.sh" ||
+      url.pathname === "/install.ps1")
+  ) {
     const scripts = await import("./scripts.ts");
     const scriptMap: Record<string, string> = {
       "/mac.sh": scripts.MAC_SCRIPT,
@@ -158,15 +241,15 @@ export async function handleRequest(request: Request): Promise<Response> {
       url.pathname,
       scriptMap[url.pathname],
       "text/plain; charset=utf-8",
-      "public, max-age=60, stale-while-revalidate=3600",
+      "public, max-age=60, s-maxage=60, stale-while-revalidate=3600",
     );
   }
 
-  if (request.method === "GET" && url.pathname === "/api/meta") {
+  if (isRead && url.pathname === "/api/meta") {
     return handleMeta(request);
   }
 
-  return noStoreJson({ error: "Not found" }, 404);
+  return noStoreJson({ error: "Not found" }, 404, request.method === "HEAD");
 }
 
 export default {
@@ -178,7 +261,9 @@ export default {
         canEdgeCache && typeof caches !== "undefined" && "default" in caches
           ? (caches as unknown as { default: Cache }).default
           : null;
-      const cacheKey = edgeCache ? new Request(`${url.origin}${url.pathname}`, { method: "GET" }) : null;
+      const cacheKey = edgeCache
+        ? new Request(`${url.origin}${url.pathname}?__v=${BUILD_VERSION_KEY}`, { method: "GET" })
+        : null;
 
       if (edgeCache && cacheKey) {
         const hit = await edgeCache.match(cacheKey);
