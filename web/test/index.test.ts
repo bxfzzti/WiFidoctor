@@ -229,6 +229,7 @@ describe("WiFidoctor Speedtest Worker routes", () => {
     }
     expect(html).toMatch(/touch-action:\s*manipulation/);
     expect(html).toMatch(/overflow\s*=\s*"clip"/);
+    expect(html).not.toMatch(/body\.style\.overflow\s*=\s*[^;]*hidden/);
     expect(html).not.toContain("window.prompt(");
     expect(html).not.toContain("/*__WIFIDOCTOR_LOGIC__*/");
 

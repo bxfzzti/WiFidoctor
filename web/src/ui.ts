@@ -1252,7 +1252,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
       .wrap { width: min(100% - 24px, var(--max)); }
       .wrap.narrow { width: min(100% - 24px, 760px); }
       .ln-inner { width: min(100% - 24px, var(--max)); }
-      .ln-cta { min-height: 40px; display: inline-flex; align-items: center; }
+      .ln-cta { min-height: 44px; display: inline-flex; align-items: center; padding: 0 16px; }
       .stage-top { padding: 11px 12px; gap: 8px; }
       .room-pills { width: 100%; justify-content: flex-start; gap: 6px; }
       .pill { min-height: 44px; padding: 8px 11px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
@@ -1288,7 +1288,6 @@ export const SPEEDTEST_HTML = `<!doctype html>
   </script>
 </head>
 <body>
-  <div id="appViewport" class="app-viewport">
   <nav class="localnav" aria-label="主导航">
     <div class="ln-inner">
       <a class="ln-brand" href="#top">
@@ -1307,6 +1306,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
     </div>
     <div class="nav-edge-fade" aria-hidden="true"></div>
   </nav>
+  <div id="appViewport" class="app-viewport">
 
   <main>
     <!-- 1. Hero: 3s Direct In-Page Speed Test + Topology Map + Natural Guidance -->
@@ -2893,7 +2893,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
         const grade = calcGrade(worstLoadDelta, loadedTimedOut);
 
         progFill.style.width = "100%";
-        setGaugeSmooth(dlRes.mbps, false);
+        setGaugeSmooth(dlRes.mbps, true);
         gaugeSub.textContent = pingRes.offline
           ? "[" + currentRoom + "] 边缘延迟探针全部超时，疑似断网或被代理/广告规则拦截"
           : "[" + currentRoom + "] 测速完成（下载 " + dlRes.mbps + " Mbps · 单线程 " + singleDown + " Mbps · 上传 " + upMbps + " Mbps）";
@@ -3056,7 +3056,13 @@ export const SPEEDTEST_HTML = `<!doctype html>
         setDepth(p);
       }
       function setModalLock(locked) {
-        document.body.style.overflow = locked ? "hidden" : "";
+        const ov = locked ? "clip" : "";
+        document.documentElement.style.overflow = ov;
+        document.body.style.overflow = ov;
+        const navEl = document.querySelector(".localnav");
+        if (navEl && "inert" in navEl) {
+          navEl.inert = locked;
+        }
         if (appViewport && "inert" in appViewport) {
           appViewport.inert = locked;
         }
