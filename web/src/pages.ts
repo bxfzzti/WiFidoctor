@@ -1,6 +1,6 @@
 // Fill in after creating your Google AdSense account (e.g. "pub-1234567890123456")
 // to activate /ads.txt and <meta name="google-adsense-account"> automatically.
-export const ADSENSE_PUB_ID = "";
+export const ADSENSE_PUB_ID = "pub-1083831011008855";
 
 export function getAdsenseMetaTag(): string {
   const pubId = ADSENSE_PUB_ID.trim();

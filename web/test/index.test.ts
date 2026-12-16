@@ -424,6 +424,10 @@ describe("WiFidoctor Speedtest Worker routes", () => {
     const ads = await handleRequest(new Request("https://speedtest.dayai.vip/ads.txt"));
     expect(ads.status).toBe(200);
     expect(ads.headers.get("Content-Type")).toContain("text/plain");
+    expect(await ads.text()).toBe("google.com, pub-1083831011008855, DIRECT, f08c47fec0942fa0\n");
+
+    const rootRes = await handleRequest(new Request("https://speedtest.dayai.vip/"));
+    expect(await rootRes.text()).toContain('name="google-adsense-account" content="ca-pub-1083831011008855"');
 
     const privacy = await handleRequest(new Request("https://speedtest.dayai.vip/privacy"));
     expect(privacy.status).toBe(200);
