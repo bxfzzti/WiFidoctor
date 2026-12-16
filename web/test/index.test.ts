@@ -173,6 +173,8 @@ describe("WiFidoctor Speedtest Worker routes", () => {
     expect(html).toContain("几秒测清真实带宽");
     expect(html).toContain("中科大对照");
     expect(html).toContain("/apple-touch-icon.png");
+    expect(html).toContain('property="og:image"');
+    expect(html).toContain("https://dayai.vip/");
     expect(html).toContain("cdn.npmmirror.com");
     expect(html).toContain("s4.zstatic.net");
     expect(html).toContain("mbd.baidu.com");
@@ -243,7 +245,7 @@ describe("WiFidoctor Speedtest Worker routes", () => {
   it("supports Cache-Control s-maxage, weak ETag, 304 Not Modified, HEAD /, and HEAD /api/meta", async () => {
     const first = await handleRequest(new Request("https://speedtest.dayai.vip/"));
     expect(first.status).toBe(200);
-    expect(first.headers.get("Cache-Control")).toContain("public, max-age=300, s-maxage=300");
+    expect(first.headers.get("Cache-Control")).toContain("public, max-age=60, s-maxage=60");
     const etag = first.headers.get("ETag");
     expect(etag).toMatch(/^W\/"wfd-[0-9a-f]+"$/);
     const html = await first.text();
@@ -401,6 +403,20 @@ describe("WiFidoctor Speedtest Worker routes", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { ipMasked: string; colo: string };
     expect(body.ipMasked).toBe("114.88.12.xxx");
+  });
+
+  it("serves robots.txt, sitemap.xml, and /og.jpg", async () => {
+    const robots = await handleRequest(new Request("https://speedtest.dayai.vip/robots.txt"));
+    expect(robots.status).toBe(200);
+    expect(await robots.text()).toContain("Sitemap: https://speedtest.dayai.vip/sitemap.xml");
+
+    const sitemap = await handleRequest(new Request("https://speedtest.dayai.vip/sitemap.xml"));
+    expect(sitemap.status).toBe(200);
+    expect(await sitemap.text()).toContain("https://speedtest.dayai.vip/");
+
+    const og = await handleRequest(new Request("https://speedtest.dayai.vip/og.jpg"));
+    expect(og.status).toBe(200);
+    expect(og.headers.get("Content-Type")).toBe("image/jpeg");
   });
 
   it("returns 404 for unknown routes", async () => {

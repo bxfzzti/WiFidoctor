@@ -1,4 +1,5 @@
 import { APPLE_TOUCH_ICON_PNG_BASE64 } from "./iconPng.ts";
+import { OG_JPG_BASE64 } from "./ogJpg.ts";
 import { SPEEDTEST_HTML } from "./ui.ts";
 
 const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
@@ -35,6 +36,9 @@ const CACHEABLE_PATHS = new Set([
   "/",
   "/icon.svg",
   "/apple-touch-icon.png",
+  "/og.jpg",
+  "/robots.txt",
+  "/sitemap.xml",
   "/mac.sh",
   "/win.ps1",
   "/install.sh",
@@ -42,14 +46,23 @@ const CACHEABLE_PATHS = new Set([
 ]);
 const etagMemo = new Map<string, string>();
 let cachedPngBuffer: ArrayBuffer | null = null;
+let cachedOgBuffer: ArrayBuffer | null = null;
 
-function getAppleTouchIconBytes(): ArrayBuffer {
-  if (cachedPngBuffer) return cachedPngBuffer;
-  const bin = atob(APPLE_TOUCH_ICON_PNG_BASE64);
+function decodeBase64ToBuffer(b64: string): ArrayBuffer {
+  const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  cachedPngBuffer = out.buffer;
+  return out.buffer;
+}
+
+function getAppleTouchIconBytes(): ArrayBuffer {
+  if (!cachedPngBuffer) cachedPngBuffer = decodeBase64ToBuffer(APPLE_TOUCH_ICON_PNG_BASE64);
   return cachedPngBuffer;
+}
+
+function getOgJpgBytes(): ArrayBuffer {
+  if (!cachedOgBuffer) cachedOgBuffer = decodeBase64ToBuffer(OG_JPG_BASE64);
+  return cachedOgBuffer;
 }
 
 /**
@@ -193,7 +206,7 @@ export async function handleRequest(request: Request): Promise<Response> {
       "/",
       SPEEDTEST_HTML,
       "text/html; charset=utf-8",
-      "public, max-age=300, s-maxage=300, stale-while-revalidate=3600",
+      "public, max-age=60, s-maxage=60, must-revalidate",
       {
         Vary: "Accept-Encoding",
         "Content-Security-Policy": HTML_CSP,
@@ -219,6 +232,37 @@ export async function handleRequest(request: Request): Promise<Response> {
       APPLE_TOUCH_ICON_PNG_BASE64,
       "image/png",
       "public, max-age=86400, s-maxage=86400",
+    );
+  }
+
+  if (isRead && url.pathname === "/og.jpg") {
+    return cachedBinaryResponse(
+      request,
+      "/og.jpg",
+      getOgJpgBytes(),
+      OG_JPG_BASE64,
+      "image/jpeg",
+      "public, max-age=86400, s-maxage=86400",
+    );
+  }
+
+  if (isRead && url.pathname === "/robots.txt") {
+    return cachedTextResponse(
+      request,
+      "/robots.txt",
+      "User-agent: *\nAllow: /\nSitemap: https://speedtest.dayai.vip/sitemap.xml\n",
+      "text/plain; charset=utf-8",
+      "public, max-age=3600, s-maxage=3600",
+    );
+  }
+
+  if (isRead && url.pathname === "/sitemap.xml") {
+    return cachedTextResponse(
+      request,
+      "/sitemap.xml",
+      '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://speedtest.dayai.vip/</loc></url>\n</urlset>\n',
+      "application/xml; charset=utf-8",
+      "public, max-age=3600, s-maxage=3600",
     );
   }
 

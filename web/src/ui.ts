@@ -9,6 +9,18 @@ export const SPEEDTEST_HTML = `<!doctype html>
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="canonical" href="https://speedtest.dayai.vip/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="dayai.vip" />
+  <meta property="og:title" content="WiFidoctor Speedtest · 国内实时测速与链路定位工作台" />
+  <meta property="og:description" content="多线国内 CDN 并发上下行实时测速，几秒测清真实带宽、单线程抗丢包与 Bufferbloat 瓶颈，并输出 6 大品牌路由器调优步骤。" />
+  <meta property="og:url" content="https://speedtest.dayai.vip/" />
+  <meta property="og:image" content="https://speedtest.dayai.vip/og.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="WiFidoctor Speedtest · 国内实时测速与链路定位" />
+  <meta name="twitter:description" content="几秒测清真实带宽与 Bufferbloat 瓶颈，附 30 秒只读体检与 6 大品牌路由调优。" />
+  <meta name="twitter:image" content="https://speedtest.dayai.vip/og.jpg" />
   <style>
     :root {
       --bg-dark: #000000;
@@ -1275,7 +1287,23 @@ export const SPEEDTEST_HTML = `<!doctype html>
         white-space: nowrap;
       }
       .link-skill { margin-left: 0; text-align: center; padding-top: 4px; }
+      .sticky-speed-bar {
+        top: auto !important;
+        bottom: max(12px, env(safe-area-inset-bottom)) !important;
+        transform: translate3d(0, 12px, 0) scale(0.96);
+      }
+      .sticky-speed-bar.is-visible {
+        transform: translate3d(0, 0, 0) scale(1);
+      }
       .sticky-pill { padding: 7px 10px 7px 13px; font-size: 11.5px; }
+      .footer { padding-bottom: 84px; }
+    }
+    @media (max-width: 768px) {
+      .sticky-speed-bar {
+        top: auto !important;
+        bottom: max(12px, env(safe-area-inset-bottom)) !important;
+      }
+      .footer { padding-bottom: 84px; }
     }
   </style>
   <script>
@@ -1679,6 +1707,12 @@ export const SPEEDTEST_HTML = `<!doctype html>
         <strong>WiFidoctor · Speedtest &amp; Troubleshooter</strong> · 开源家庭网络体检与路由调优工具（MIT License）
       </div>
       <div class="footer-links">
+        <a href="https://dayai.vip/" target="_blank" rel="noopener">dayai.vip 全部工具</a>
+        <a href="https://home.dayai.vip/" target="_blank" rel="noopener">房贷现金流</a>
+        <a href="https://resume.dayai.vip/" target="_blank" rel="noopener">一页纸简历</a>
+        <a href="https://desk.dayai.vip/" target="_blank" rel="noopener">LanDesk</a>
+        <a href="https://gps.dayai.vip/" target="_blank" rel="noopener">iOS GPS</a>
+        <a href="https://draw.dayai.vip/" target="_blank" rel="noopener">团队抽签</a>
         <a href="https://github.com/bxfzzti/WiFidoctor" target="_blank" rel="noopener">GitHub 仓库</a>
         <a href="https://github.com/bxfzzti/WiFidoctor/tree/main/web" target="_blank" rel="noopener">测速站源码 (web/)</a>
         <a href="https://github.com/bxfzzti/WiFidoctor/blob/main/SECURITY.md" target="_blank" rel="noopener">隐私与安全说明</a>

@@ -4,3 +4,5 @@ dist/
 cloudflare.config.ts
 .env*
 .dev.vars*
+pnpm-lock.yaml
+package-lock.json
