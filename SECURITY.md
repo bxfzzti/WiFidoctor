@@ -37,9 +37,10 @@
 如果你选择使用本仓库可选配套站点 `https://speedtest.dayai.vip`（而非 `test.ustc.edu.cn`、`speedtest.net`、`fast.com` 等第三方测速站），其实际网络请求如下，完全对应 [`web/src/index.ts`](./web/src/index.ts) 与 [`web/src/ui.ts`](./web/src/ui.ts)：
 
 1. **无状态服务端（Stateless Worker）与响应安全头**：
-   - 无数据库、无 Cloudflare KV / D1 / R2、无 Cookie、无第三方统计埋点。
+   - 无数据库、无 Cloudflare KV / D1 / R2、无账号系统；聚合访问量仅使用 Cloudflare 无 Cookie 的 Web Analytics。
    - 服务端日志仅记录 `method`、`path`、`status` 三项，不记录客户端完整 IP、User-Agent 或测速结果。
    - 所有响应均附带 `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`、`Permissions-Policy` 安全响应头（HTML 主页同时下发 `Content-Security-Policy` 限制脚本/连接边界）；静态边缘缓存按构建版本键隔离并采用弱 `ETag`（兼容边缘压缩与 `304` 协商）。
+   - **可持续运维与广告边界**：当前版本未加载任何第三方广告脚本；若后续主站 `dayai.vip` 通过 Google AdSense 审核并启用克制的静态展示位，亦仅会在**测速完成后的固定区域懒加载**（不放弹窗、不干扰测速读数），并在 `/privacy` 与 `https://dayai.vip/privacy/` 透明披露。
 2. **`GET / HEAD /api/meta` 的真实用途**：
    - 仅利用 Cloudflare 边缘节点自带的 `request.cf` 与 `CF-Connecting-IP` 头，实时计算并返回脱敏后的 `ipMasked`（IPv4 末位脱敏为 `.xxx`，IPv6 末段脱敏为 `:xxxx:xxxx`）、出口节点 `colo`、城市、ASN 与运营商名称，用于在页面端自动识别宽带归属运营商与代理分流提示，**服务端不做任何落盘保存**。
 3. **测速流量直连公共节点（不经 `dayai.vip` 中转）**：

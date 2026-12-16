@@ -1713,9 +1713,11 @@ export const SPEEDTEST_HTML = `<!doctype html>
         <a href="https://desk.dayai.vip/" target="_blank" rel="noopener">LanDesk</a>
         <a href="https://gps.dayai.vip/" target="_blank" rel="noopener">iOS GPS</a>
         <a href="https://draw.dayai.vip/" target="_blank" rel="noopener">团队抽签</a>
+        <a href="/about">关于与联系</a>
+        <a href="/privacy">隐私政策</a>
         <a href="https://github.com/bxfzzti/WiFidoctor" target="_blank" rel="noopener">GitHub 仓库</a>
         <a href="https://github.com/bxfzzti/WiFidoctor/tree/main/web" target="_blank" rel="noopener">测速站源码 (web/)</a>
-        <a href="https://github.com/bxfzzti/WiFidoctor/blob/main/SECURITY.md" target="_blank" rel="noopener">隐私与安全说明</a>
+        <a href="https://github.com/bxfzzti/WiFidoctor/blob/main/SECURITY.md" target="_blank" rel="noopener">安全白皮书</a>
       </div>
     </div>
   </footer>
@@ -1724,7 +1726,7 @@ export const SPEEDTEST_HTML = `<!doctype html>
   <!-- Floating Scroll-Aware Speed Strip (outside #appViewport so position:fixed never gets trapped) -->
   <div id="stickySpeedBar" class="sticky-speed-bar" aria-live="polite" aria-hidden="true">
     <div class="sticky-pill">
-      <span id="stickyBarText" class="sticky-bar-text">国内多线实测 · 3 秒定位带宽与 Bufferbloat 瓶颈</span>
+      <span id="stickyBarText" class="sticky-bar-text">国内多线实测 · 几秒定位带宽与 Bufferbloat 瓶颈</span>
       <a class="sticky-bar-cta pressable" href="#top">测速 ↑</a>
     </div>
   </div>

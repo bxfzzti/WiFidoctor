@@ -405,18 +405,35 @@ describe("WiFidoctor Speedtest Worker routes", () => {
     expect(body.ipMasked).toBe("114.88.12.xxx");
   });
 
-  it("serves robots.txt, sitemap.xml, and /og.jpg", async () => {
+  it("serves robots.txt, sitemap.xml, /og.jpg, /ads.txt, /privacy, and /about", async () => {
     const robots = await handleRequest(new Request("https://speedtest.dayai.vip/robots.txt"));
     expect(robots.status).toBe(200);
     expect(await robots.text()).toContain("Sitemap: https://speedtest.dayai.vip/sitemap.xml");
 
     const sitemap = await handleRequest(new Request("https://speedtest.dayai.vip/sitemap.xml"));
     expect(sitemap.status).toBe(200);
-    expect(await sitemap.text()).toContain("https://speedtest.dayai.vip/");
+    const smText = await sitemap.text();
+    expect(smText).toContain("https://speedtest.dayai.vip/");
+    expect(smText).toContain("https://speedtest.dayai.vip/privacy");
+    expect(smText).toContain("https://speedtest.dayai.vip/about");
 
     const og = await handleRequest(new Request("https://speedtest.dayai.vip/og.jpg"));
     expect(og.status).toBe(200);
     expect(og.headers.get("Content-Type")).toBe("image/jpeg");
+
+    const ads = await handleRequest(new Request("https://speedtest.dayai.vip/ads.txt"));
+    expect(ads.status).toBe(200);
+    expect(ads.headers.get("Content-Type")).toContain("text/plain");
+
+    const privacy = await handleRequest(new Request("https://speedtest.dayai.vip/privacy"));
+    expect(privacy.status).toBe(200);
+    const privHtml = await privacy.text();
+    expect(privHtml).toContain("adssettings.google.com");
+    expect(privHtml).toContain("Google AdSense");
+
+    const about = await handleRequest(new Request("https://speedtest.dayai.vip/about"));
+    expect(about.status).toBe(200);
+    expect(await about.text()).toContain("bxfzzti");
   });
 
   it("returns 404 for unknown routes", async () => {

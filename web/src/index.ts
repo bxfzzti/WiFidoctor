@@ -1,5 +1,6 @@
 import { APPLE_TOUCH_ICON_PNG_BASE64 } from "./iconPng.ts";
 import { OG_JPG_BASE64 } from "./ogJpg.ts";
+import { ABOUT_HTML, buildAdsTxt, getAdsenseMetaTag, PRIVACY_HTML } from "./pages.ts";
 import { SPEEDTEST_HTML } from "./ui.ts";
 
 const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
@@ -34,6 +35,11 @@ const HTML_CSP =
 
 const CACHEABLE_PATHS = new Set([
   "/",
+  "/privacy",
+  "/privacy/",
+  "/about",
+  "/about/",
+  "/ads.txt",
   "/icon.svg",
   "/apple-touch-icon.png",
   "/og.jpg",
@@ -201,16 +207,56 @@ export async function handleRequest(request: Request): Promise<Response> {
   const isRead = request.method === "GET" || request.method === "HEAD";
 
   if (isRead && url.pathname === "/") {
+    const adsMeta = getAdsenseMetaTag();
+    const rootHtml = adsMeta ? SPEEDTEST_HTML.replace("</head>", `${adsMeta}</head>`) : SPEEDTEST_HTML;
     return cachedTextResponse(
       request,
       "/",
-      SPEEDTEST_HTML,
+      rootHtml,
       "text/html; charset=utf-8",
       "public, max-age=60, s-maxage=60, must-revalidate",
       {
         Vary: "Accept-Encoding",
         "Content-Security-Policy": HTML_CSP,
       },
+    );
+  }
+
+  if (isRead && (url.pathname === "/privacy" || url.pathname === "/privacy/")) {
+    return cachedTextResponse(
+      request,
+      "/privacy",
+      PRIVACY_HTML,
+      "text/html; charset=utf-8",
+      "public, max-age=300, s-maxage=300, must-revalidate",
+      {
+        Vary: "Accept-Encoding",
+        "Content-Security-Policy": HTML_CSP,
+      },
+    );
+  }
+
+  if (isRead && (url.pathname === "/about" || url.pathname === "/about/")) {
+    return cachedTextResponse(
+      request,
+      "/about",
+      ABOUT_HTML,
+      "text/html; charset=utf-8",
+      "public, max-age=300, s-maxage=300, must-revalidate",
+      {
+        Vary: "Accept-Encoding",
+        "Content-Security-Policy": HTML_CSP,
+      },
+    );
+  }
+
+  if (isRead && url.pathname === "/ads.txt") {
+    return cachedTextResponse(
+      request,
+      "/ads.txt",
+      buildAdsTxt(),
+      "text/plain; charset=utf-8",
+      "public, max-age=3600, s-maxage=3600",
     );
   }
 
@@ -260,7 +306,7 @@ export async function handleRequest(request: Request): Promise<Response> {
     return cachedTextResponse(
       request,
       "/sitemap.xml",
-      '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://speedtest.dayai.vip/</loc></url>\n</urlset>\n',
+      '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://speedtest.dayai.vip/</loc></url>\n  <url><loc>https://speedtest.dayai.vip/about</loc></url>\n  <url><loc>https://speedtest.dayai.vip/privacy</loc></url>\n</urlset>\n',
       "application/xml; charset=utf-8",
       "public, max-age=3600, s-maxage=3600",
     );
