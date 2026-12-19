@@ -53,15 +53,34 @@
         <text class="gauge-sub">{{statusText}}</text>
       </view>
 
-      <!-- Action Button (Immediate Post-Test Share Bar for Broadband Installer / WeChat) -->
-      <view wx:if="{{hasResult && !testing}}" class="hero-done-actions">
-        <button class="btn-share-main" loading="{{posterBusy}}" bindtap="onSharePoster">
-          发测速图给装维 / 微信好友
-        </button>
-        <view class="hero-sub-row">
-          <button class="btn-hero-sub" open-type="share">转发小程序卡片</button>
-          <button class="btn-hero-sub btn-retest" bindtap="onToggleTest">再测一次</button>
+      <!-- Compact 4-Column KPI Strip (replaces redundant metric cards below verdict) -->
+      <view wx:if="{{hasResult && vm && !testing}}" class="kpi-strip">
+        <view class="kpi-cell">
+          <text class="kpi-key">单线程</text>
+          <text class="kpi-val">{{vm.metrics.singleDown}}<text class="kpi-u">M</text></text>
+          <text class="kpi-sub">占 {{vm.metrics.singleRatio}}%</text>
         </view>
+        <view class="kpi-cell">
+          <text class="kpi-key">上传</text>
+          <text class="kpi-val">{{vm.metrics.up}}<text class="kpi-u">M</text></text>
+          <text class="kpi-sub">+{{vm.metrics.ulLoadedDelta}}ms</text>
+        </view>
+        <view class="kpi-cell">
+          <text class="kpi-key">空闲延迟</text>
+          <text class="kpi-val">{{vm.metrics.idleAvg}}<text class="kpi-u">ms</text></text>
+          <text class="kpi-sub">丢包 {{vm.metrics.lossPct}}%</text>
+        </view>
+        <view class="kpi-cell">
+          <text class="kpi-key">负载增幅</text>
+          <text class="kpi-val">{{vm.loadMainText}}<text wx:if="{{!vm.metrics.loadedTimedOut}}" class="kpi-u">ms</text></text>
+          <text class="kpi-sub">{{vm.grade.letter}} 级</text>
+        </view>
+      </view>
+
+      <!-- Primary Action Row (Zero Duplication: Share Result + Retest side by side) -->
+      <view wx:if="{{hasResult && !testing}}" class="hero-action-pair">
+        <button class="btn-share-result" loading="{{posterBusy}}" bindtap="onSharePoster">转发测速结果</button>
+        <button class="btn-retest-pair" bindtap="onToggleTest">再测一次</button>
       </view>
       <button wx:else class="btn-primary {{testing ? 'btn-stop' : ''}}" bindtap="onToggleTest">
         {{testing ? '停止测速' : '开始测速'}}
@@ -95,9 +114,8 @@
       </view>
     </view>
 
-    <!-- Result Summary & Verdict -->
+    <!-- Card 2: Diagnostic Verdict & AI Tuning Handoff (physically separated from Share) -->
     <view wx:if="{{hasResult && vm}}" class="result-stack">
-      <!-- Score & Bufferbloat Banner -->
       <view class="glass-card verdict-card bd-{{vm.verdict.level}}">
         <view class="badge-row">
           <text class="tag-pill st-{{vm.verdict.level}}">{{vm.verdict.lamp}}</text>
@@ -126,56 +144,19 @@
             <text class="step-txt">{{item}}</text>
           </view>
         </view>
-      </view>
 
-      <!-- 4 Core Metric Tiles -->
-      <view class="metric-grid">
-        <view class="metric-tile">
-          <text class="m-label">国内多线下载</text>
-          <view class="m-val-row">
-            <text class="m-val">{{vm.metrics.down}}</text>
-            <text class="m-unit">Mbps</text>
+        <!-- AI Deep-Tuning CTA placed directly inside Verdict Card -->
+        <view class="ai-handoff-wrap">
+          <button class="btn-ai-copy" bindtap="onCopyReport">复制结果给 AI 调优</button>
+          <view class="tool-sub-row">
+            <button class="btn-tool-ghost" loading="{{posterBusy}}" bindtap="onSavePoster">保存结果图</button>
+            <button class="btn-tool-ghost" data-tab="router" bindtap="onSwitchTab">路由器调优指南</button>
           </view>
-          <text class="m-sub">单线程 {{vm.metrics.singleDown}} M（占 {{vm.metrics.singleRatio}}%）</text>
-        </view>
-        <view class="metric-tile">
-          <text class="m-label">国内并发上传</text>
-          <view class="m-val-row">
-            <text class="m-val">{{vm.metrics.up}}</text>
-            <text class="m-unit">Mbps</text>
-          </view>
-          <text class="m-sub">上传负载 +{{vm.metrics.ulLoadedDelta}} ms</text>
-        </view>
-        <view class="metric-tile">
-          <text class="m-label">空闲延迟 / 抖动</text>
-          <view class="m-val-row">
-            <text class="m-val">{{vm.metrics.idleAvg}}</text>
-            <text class="m-unit">ms</text>
-          </view>
-          <text class="m-sub">抖动 {{vm.metrics.idleJitter}} ms · 丢包 {{vm.metrics.lossPct}}%</text>
-        </view>
-        <view class="metric-tile">
-          <text class="m-label">高负载延迟增幅</text>
-          <view class="m-val-row">
-            <text class="m-val">{{vm.loadMainText}}</text>
-            <text wx:if="{{!vm.metrics.loadedTimedOut}}" class="m-unit">ms</text>
-          </view>
-          <text class="m-sub">下载 +{{vm.metrics.dlLoadedDelta}} / 峰值 {{vm.metrics.loadedMax}} ms</text>
-        </view>
-      </view>
-
-      <!-- Action Buttons -->
-      <view class="glass-card action-card">
-        <button class="btn-primary btn-copy" bindtap="onCopyReport">复制文字报告（发装维 / AI 深查）</button>
-        <view class="sub-btn-row">
-          <button class="btn-secondary" loading="{{posterBusy}}" bindtap="onSharePoster">发测速图</button>
-          <button class="btn-secondary" loading="{{posterBusy}}" bindtap="onSavePoster">存相册</button>
-          <button class="btn-secondary" data-tab="router" bindtap="onSwitchTab">去调路由</button>
         </view>
 
         <!-- Collapsible Plan & Pain-Point Refinement -->
         <view class="expand-bar" bindtap="onToggleMore">
-          <text class="expand-title">补充宽带套餐 / 卡顿痛点（更精准判断达标率）</text>
+          <text class="expand-title">补充宽带套餐 / 卡顿痛点（校准达标率）</text>
           <text class="expand-arrow">{{moreOpen ? '收起 ▲' : '展开 ▼'}}</text>
         </view>
         <view wx:if="{{moreOpen}}" class="more-box">

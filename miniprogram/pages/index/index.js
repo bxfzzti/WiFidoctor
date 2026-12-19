@@ -386,14 +386,7 @@ Page({
     const statusText =
       m.down <= 0 && m.lossPct >= 50
         ? '[' + m.room + '] 探针全部超时，疑似断网或合法域名未配置'
-        : '[' +
-          m.room +
-          '] 8 路测速完成：下载 ' +
-          m.down +
-          'M · 上传 ' +
-          m.up +
-          'M' +
-          (totalMB > 0 ? '（实传 ' + totalMB + ' MB）' : '');
+        : '[' + m.room + '] 实测完成' + (totalMB > 0 ? ' · 已传输 ' + totalMB + ' MB 真实有效载荷' : '');
 
     let nextHistory = this.data.history;
     if (saveHistory && m.down > 0) {
@@ -569,7 +562,7 @@ Page({
     wx.setClipboardData({
       data: report,
       success: function () {
-        wx.showToast({ title: '已复制报告，可直接粘贴发给装维', icon: 'none', duration: 2200 });
+        wx.showToast({ title: '已复制，直接粘贴给 AI 即可调优', icon: 'none', duration: 2200 });
       },
     });
   },
@@ -619,10 +612,10 @@ Page({
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, W, H);
 
-        // Header with exact timestamp for broadband installer acceptance/repair proof
+        // Header with exact timestamp
         ctx.fillStyle = '#2997ff';
         ctx.font = 'bold 28px sans-serif';
-        ctx.fillText('WiFidoctor · 宽带实测验收凭据', 52, 78);
+        ctx.fillText('WiFidoctor · 网络测速结果', 52, 78);
         ctx.fillStyle = '#a1a1a6';
         ctx.font = '22px sans-serif';
         ctx.fillText('实测时间：' + testedAt + '   |   位置：' + m.room, 52, 118);
@@ -698,7 +691,7 @@ Page({
 
         ctx.fillStyle = '#636366';
         ctx.font = '20px sans-serif';
-        ctx.fillText('WiFidoctor 微信小程序 · 宽带测速定界与装维报修凭据', 52, 1068);
+        ctx.fillText('WiFidoctor 微信小程序 · 真实应用层测速与网络诊断', 52, 1068);
 
         wx.canvasToTempFilePath({
           canvas: canvas,
@@ -716,9 +709,9 @@ Page({
       });
   },
 
-  // 1-tap share crisp evidence card directly to broadband installer / WeChat friend
+  // 1-tap share crisp result card via native WeChat image share menu
   onSharePoster() {
-    this.renderPosterTempFile('生成装维测速图...', function (tempFilePath, finishBusy) {
+    this.renderPosterTempFile('生成测速结果图...', function (tempFilePath, finishBusy) {
       finishBusy();
       if (wx.showShareImageMenu) {
         wx.showShareImageMenu({
@@ -759,7 +752,7 @@ Page({
       const vm = this.data.vm;
       return {
         title:
-          '【宽带实测】' +
+          '【测速结果】' +
           m.room +
           ' ↓' +
           m.down +

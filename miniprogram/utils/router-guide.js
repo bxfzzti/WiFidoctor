@@ -86,7 +86,7 @@ function buildMiniProgramReport(m, verdict, grade, score, ctx) {
 
   const testedAt = ctx && ctx.testedAt ? ctx.testedAt : '';
   const lines = [
-    '【WiFidoctor 宽带实测验收报告】',
+    '【WiFidoctor 网络测速体检报告】',
     '• 位置与设备：微信小程序｜' + room + (testedAt ? '｜' + testedAt : ''),
     '• 宽带套餐与痛点：' + plan + '｜' + pain,
   ];

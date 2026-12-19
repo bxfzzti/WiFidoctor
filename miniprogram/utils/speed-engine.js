@@ -3,7 +3,9 @@
 
 const { PING_URLS, DL_POOL, DL_SOURCES, UP_URL } = require('./endpoints.js');
 
-const TCP_OVERHEAD_FACTOR = 1.06;
+// Report honest application-layer goodput (1.0x, same convention as Speedtest/USTC/Fast.com):
+// a 1000BASE-T gigabit Ethernet link tops out naturally around ~930-949 Mbps rather than >1000 Mbps.
+const GOODPUT_FACTOR = 1.0;
 
 function sleep(ms) {
   return new Promise(function (resolve) {
@@ -131,12 +133,14 @@ function inspectConnectedWifi() {
 function probePingOnce(url, timeoutMs, tracker) {
   return new Promise(function (resolve) {
     const t0 = Date.now();
-    const sep = url.indexOf('?') !== -1 ? '&' : '?';
-    const fullUrl = url + sep + 't=' + t0 + '_' + Math.floor(Math.random() * 1e6);
     let settled = false;
+    // Do NOT append random query params here: random ?t= busts CDN edge cache and forces origin round-trips (~115ms vs ~12ms).
+    // Use enableCache: false + Cache-Control: no-cache to bypass device cache while still hitting the nearest CDN edge node.
     const task = wx.request({
-      url: fullUrl,
+      url: url,
       method: 'HEAD',
+      header: { 'Cache-Control': 'no-cache' },
+      enableCache: false,
       timeout: timeoutMs || 2200,
       enableHttp2: true,
       success: function (res) {
@@ -278,10 +282,10 @@ function runSeamlessDownload(opts, state) {
       multiStartAt = now;
       if (singleCountedBytes > 0 && singleEndAt > singleWarmupAt) {
         const sec1 = Math.max(0.25, (singleEndAt - singleWarmupAt) / 1000);
-        singleDown = +((singleCountedBytes * 8 * TCP_OVERHEAD_FACTOR) / (sec1 * 1e6)).toFixed(1);
+        singleDown = +((singleCountedBytes * 8 * GOODPUT_FACTOR) / (sec1 * 1e6)).toFixed(1);
       } else if (allBytes > 0 && firstByteAt) {
         const secFallback = Math.max(0.35, (now - firstByteAt) / 1000);
-        singleDown = +((allBytes * 8 * TCP_OVERHEAD_FACTOR) / (secFallback * 1e6)).toFixed(1);
+        singleDown = +((allBytes * 8 * GOODPUT_FACTOR) / (secFallback * 1e6)).toFixed(1);
       }
     }
 
@@ -362,7 +366,7 @@ function runSeamlessDownload(opts, state) {
       }
 
       const sec = Math.max(0.35, (endT - startT) / 1000);
-      const multiMbps = finalBytes > 0 ? +((finalBytes * 8 * TCP_OVERHEAD_FACTOR) / (sec * 1e6)).toFixed(1) : 0;
+      const multiMbps = finalBytes > 0 ? +((finalBytes * 8 * GOODPUT_FACTOR) / (sec * 1e6)).toFixed(1) : 0;
       resolve({
         mbps: Math.max(multiMbps, singleDown),
         singleDown: singleDown,
@@ -401,15 +405,18 @@ function runSeamlessDownload(opts, state) {
     state.timers.push(multiTimer);
 
     const estTotalMs = singleTargetMs + multiDurMs + 300;
+    let smoothDlMbps = 0;
     tickTimer = setInterval(function () {
       if (!running || state.aborted) return;
       const now = Date.now();
       sliding.push({ t: now, bytes: allBytes });
-      while (sliding.length > 2 && now - sliding[0].t > 950) sliding.shift();
-      let liveMbps = 0;
-      if (sliding.length >= 2) {
-        const spanSec = Math.max(0.22, (now - sliding[0].t) / 1000);
-        liveMbps = +(((allBytes - sliding[0].bytes) * 8 * TCP_OVERHEAD_FACTOR) / (spanSec * 1e6)).toFixed(1);
+      while (sliding.length > 2 && now - sliding[0].t > 1250) sliding.shift();
+      let liveMbps = smoothDlMbps;
+      if (sliding.length >= 2 && now - sliding[0].t >= 450) {
+        const spanSec = (now - sliding[0].t) / 1000;
+        const raw = ((allBytes - sliding[0].bytes) * 8 * GOODPUT_FACTOR) / (spanSec * 1e6);
+        smoothDlMbps = smoothDlMbps > 0 ? +(smoothDlMbps * 0.45 + raw * 0.55).toFixed(1) : +raw.toFixed(1);
+        liveMbps = smoothDlMbps;
       }
       timeline.push({ phase: phase, v: liveMbps });
       if (opts.onTick && now - lastEmitAt >= 150) {
@@ -504,15 +511,18 @@ function runUploadPhase(opts, state) {
       });
     }, 340);
 
+    let smoothUpMbps = 0;
     const tickTimer = setInterval(function () {
       if (!running || state.aborted) return;
       const now = Date.now();
       sliding.push({ t: now, bytes: ackBytes });
-      while (sliding.length > 2 && now - sliding[0].t > 950) sliding.shift();
-      let mbps = 0;
-      if (sliding.length >= 2) {
-        const spanSec = Math.max(0.25, (now - sliding[0].t) / 1000);
-        mbps = +(((ackBytes - sliding[0].bytes) * 8 * TCP_OVERHEAD_FACTOR) / (spanSec * 1e6)).toFixed(1);
+      while (sliding.length > 2 && now - sliding[0].t > 1250) sliding.shift();
+      let mbps = smoothUpMbps;
+      if (sliding.length >= 2 && now - sliding[0].t >= 450) {
+        const spanSec = (now - sliding[0].t) / 1000;
+        const raw = ((ackBytes - sliding[0].bytes) * 8 * GOODPUT_FACTOR) / (spanSec * 1e6);
+        smoothUpMbps = smoothUpMbps > 0 ? +(smoothUpMbps * 0.5 + raw * 0.5).toFixed(1) : +raw.toFixed(1);
+        mbps = smoothUpMbps;
       }
       timeline.push({ phase: 'up', v: mbps });
       if (opts.onTick && now - lastEmitAt >= 150) {
@@ -529,10 +539,10 @@ function runUploadPhase(opts, state) {
       let finalMbps = 0;
       if (countedAckBytes > 0 && lastAckAt > warmupAt) {
         const sec = Math.max(0.35, (lastAckAt - warmupAt) / 1000);
-        finalMbps = +((countedAckBytes * 8 * TCP_OVERHEAD_FACTOR) / (sec * 1e6)).toFixed(1);
+        finalMbps = +((countedAckBytes * 8 * GOODPUT_FACTOR) / (sec * 1e6)).toFixed(1);
       } else if (ackBytes > 0) {
         const sec = Math.max(0.4, (now - startAt) / 1000);
-        finalMbps = +((ackBytes * 8 * TCP_OVERHEAD_FACTOR) / (sec * 1e6)).toFixed(1);
+        finalMbps = +((ackBytes * 8 * GOODPUT_FACTOR) / (sec * 1e6)).toFixed(1);
       }
       resolve({
         mbps: finalMbps,
