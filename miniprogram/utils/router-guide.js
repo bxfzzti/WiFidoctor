@@ -83,13 +83,20 @@ function buildMiniProgramReport(m, verdict, grade, score, ctx) {
   const pain = ctx && ctx.currentPain ? ctx.currentPain : '例行体检';
   const wifi = ctx && ctx.wifiInfo ? ctx.wifiInfo : null;
   const history = ctx && Array.isArray(ctx.history) ? ctx.history : [];
-
   const testedAt = ctx && ctx.testedAt ? ctx.testedAt : '';
-  const lines = [
-    '【WiFidoctor 网络测速体检报告】',
-    '• 位置与设备：微信小程序｜' + room + (testedAt ? '｜' + testedAt : ''),
-    '• 宽带套餐与痛点：' + plan + '｜' + pain,
-  ];
+  const audience = ctx && ctx.audience === 'agent' ? 'agent' : 'chat';
+
+  const lines = [];
+  if (audience === 'agent') {
+    lines.push(
+      '请用 home-network-troubleshooter (WiFidoctor) 帮我分析以下家庭网络实测数据（若未安装 Skill，请严格按：1.若具备本机终端/只读命令执行能力，先自动做一次纯只读、不改配置、不断网的本机快检——核查网卡协商100baseTX/1000baseT与接口错误帧Ierrs/Oerrs、Wi-Fi频段速率与DFS信道、系统代理与TUN、DNS耗时与IPv6黑洞、网关分段Ping，再结合下方数据下结论；2.区分百兆线/2.4G粘连/单流掉速/上行拥塞/代理分流，未核实光猫桥接和宽带账密前绝不建议改PPPoE；3.涉及物理或路由器后台操作时，每次只给1个最低成本验证动作）：'
+    );
+  } else {
+    lines.push('【WiFidoctor 家庭网络测速报告】');
+  }
+
+  lines.push('• 位置与时间：微信小程序｜' + room + (testedAt ? '｜' + testedAt : ''));
+  lines.push('• 宽带套餐与痛点：' + plan + '｜' + pain);
 
   if (wifi && wifi.networkType) {
     let netLine = '• 当前联网：' + wifi.networkType.toUpperCase();
@@ -122,7 +129,11 @@ function buildMiniProgramReport(m, verdict, grade, score, ctx) {
     lines.push('• 多点对比：' + cmp);
   }
 
-  lines.push('• 排查提示：请结合我的路由器型号，按“先定界（百兆线/2.4G粘连/单流掉速/上行拥塞）再单变量调优”原则，每次只给 1 个最低成本优化动作；未核实光猫桥接和宽带账密前绝不建议改 PPPoE。');
+  if (audience === 'chat') {
+    lines.push(
+      '• 请帮我：用大白话解读这份测速结果，告诉我卡顿或跑不满最可能的原因，并结合我家路由器型号，每次只给 1 个最简单的手动设置步骤（未确认光猫已桥接且有宽带账密前，不要让我改 PPPoE）。'
+    );
+  }
   return lines.join('\n');
 }
 

@@ -14,8 +14,8 @@
 
   <!-- TAB 1: SPEEDTEST & HARDWARE WIFI DIAGNOSTIC -->
   <view wx:if="{{activeTab === 'speed'}}" class="main-wrap">
-    <!-- Native Wi-Fi Hardware Inspector Card -->
-    <view class="wifi-bar">
+    <!-- Native Wi-Fi Hardware Status Bar (auto-detects band on test start; tap bar to refresh) -->
+    <view class="wifi-bar" bindtap="onInspectWifi">
       <view class="wifi-left">
         <view class="wifi-dot {{wifiInfo.is24G ? 'dot-warn' : (wifiInfo.isConnected ? 'dot-good' : 'dot-bad')}}"></view>
         <view class="wifi-meta">
@@ -23,7 +23,7 @@
           <text wx:if="{{wifiInfo.subline}}" class="wifi-sub">{{wifiInfo.subline}}</text>
         </view>
       </view>
-      <button class="wifi-btn" bindtap="onInspectWifi">{{wifiInfo.checked ? '刷新频段' : '读 2.4G/5G'}}</button>
+      <text wx:if="{{wifiInfo.bandTag}}" class="wifi-pill {{wifiInfo.is24G ? 'wp-warn' : 'wp-good'}}">{{wifiInfo.bandTag}}</text>
     </view>
 
     <!-- Primary Speedtest Card (Pre-Mounted Telemetry: Zero Layout Shift) -->
@@ -169,12 +169,13 @@
         </view>
       </view>
 
-      <!-- AI Deep-Tuning CTA inside Verdict Card -->
+      <!-- AI Handoff inside Verdict Card (Split: Chat AI for everyone + dedicated Agent button) -->
       <view class="ai-handoff-wrap">
-        <button class="btn-ai-copy" bindtap="onCopyReport">复制结果给 AI 调优</button>
+        <button class="btn-ai-copy" bindtap="onCopyChatReport">复制报告，问 AI 怎么修</button>
         <view class="tool-sub-row">
+          <button class="btn-tool-ghost" bindtap="onCopyAgentReport">Agent 排查指令</button>
           <button class="btn-tool-ghost" loading="{{posterBusy}}" bindtap="onSavePoster">保存结果图</button>
-          <button class="btn-tool-ghost" data-tab="router" bindtap="onSwitchTab">路由器调优指南</button>
+          <button class="btn-tool-ghost" data-tab="router" bindtap="onSwitchTab">路由器指南</button>
         </view>
       </view>
 

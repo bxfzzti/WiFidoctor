@@ -97,10 +97,20 @@ test('endpoints & router guide have valid HTTPS URLs and zero external URLs in c
   const score = logic.calcScore(m, 500);
   const verdict = logic.interpret(m, { isMobile: true, currentPlan: '500M' });
   const report = guide.buildMiniProgramReport(m, verdict, grade, score, {
+    audience: 'chat',
+    currentPlan: '500M',
+    currentPain: '视频卡顿',
+    wifiInfo: { networkType: 'wifi', ssid: 'MyHome', bandLabel: '2.4 GHz (2437 MHz)', signalText: '-68 dBm (偏弱)' },
+  });
+  const agentReport = guide.buildMiniProgramReport(m, verdict, grade, score, {
+    audience: 'agent',
     currentPlan: '500M',
     currentPain: '视频卡顿',
     wifiInfo: { networkType: 'wifi', ssid: 'MyHome', bandLabel: '2.4 GHz (2437 MHz)', signalText: '-68 dBm (偏弱)' },
   });
   assert.ok(report.includes('2.4 GHz'));
-  assert.ok(!/https?:\/\//i.test(report), 'Mini Program report must not contain banned external URLs');
+  assert.ok(report.includes('用大白话解读'));
+  assert.ok(agentReport.includes('home-network-troubleshooter'));
+  assert.ok(!/https?:\/\//i.test(report), 'Chat report must not contain banned external URLs');
+  assert.ok(!/https?:\/\//i.test(agentReport), 'Agent report must not contain banned external URLs');
 });

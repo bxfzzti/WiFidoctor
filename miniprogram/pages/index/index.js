@@ -142,8 +142,9 @@ Page({
       networkType: 'wifi',
       checked: false,
       is24G: false,
+      bandTag: '',
       headline: '检测当前联网方式中...',
-      subline: '点右侧识别当前 2.4G / 5G 频段与信号',
+      subline: '点击开始测速后自动识别 2.4G / 5G 频段',
     },
 
     testing: false,
@@ -214,7 +215,7 @@ Page({
       const headline = labelMap[type] || '当前联网：' + type.toUpperCase();
       const subline =
         type === 'wifi'
-          ? '点右侧识别当前 2.4G / 5G 频段与信号'
+          ? '开始测速时自动识别 2.4G / 5G 频段与信号'
           : '测家庭宽带/路由器请先连上家中 Wi-Fi';
       self._wifiRaw = { networkType: type };
       self.setData({
@@ -223,6 +224,7 @@ Page({
           networkType: type,
           checked: false,
           is24G: false,
+          bandTag: type === 'wifi' ? 'Wi-Fi' : type !== 'none' ? type.toUpperCase() : '',
           headline: headline,
           subline: subline,
         },
@@ -230,16 +232,17 @@ Page({
     });
   },
 
-  onInspectWifi() {
-    vibrate('light');
+  detectWifiBand(silent) {
     const self = this;
     inspectConnectedWifi().then(function (info) {
       if (!info || !info.ok) {
-        wx.showToast({
-          title: info && info.reason ? info.reason : '未读取到 Wi-Fi 频段',
-          icon: 'none',
-          duration: 2400,
-        });
+        if (!silent) {
+          wx.showToast({
+            title: info && info.reason ? info.reason : '未读取到 Wi-Fi 频段',
+            icon: 'none',
+            duration: 2200,
+          });
+        }
         return;
       }
       self._wifiRaw = {
@@ -251,7 +254,7 @@ Page({
         is24G: info.is24G,
         signalText: info.signalText,
       };
-      const headline = (info.ssid || 'Wi-Fi') + (info.band ? ' · ' + info.band : '');
+      const headline = info.ssid || '已连 Wi-Fi';
       const subParts = [];
       if (info.bandLabel) subParts.push(info.bandLabel);
       if (info.signalText) subParts.push('信号 ' + info.signalText);
@@ -262,12 +265,18 @@ Page({
           networkType: 'wifi',
           checked: true,
           is24G: info.is24G,
+          bandTag: info.band || 'Wi-Fi',
           headline: headline,
-          subline: subParts.join(' · ') || '已读取当前连接信息',
+          subline: subParts.join(' · ') || '已自动识别当前 Wi-Fi 连接',
         },
       });
       if (self._lastMetrics) self.applyMetricsToView(self._lastMetrics, false);
     });
+  },
+
+  onInspectWifi() {
+    vibrate('light');
+    this.detectWifiBand(false);
   },
 
   onSwitchTab(e) {
@@ -348,6 +357,10 @@ Page({
     }
 
     vibrate('medium');
+    // Auto-detect connected Wi-Fi band/SSID/signal on explicit user test start (WeChat privacy compliant)
+    if (this.data.wifiInfo && this.data.wifiInfo.networkType === 'wifi') {
+      this.detectWifiBand(true);
+    }
     this._timeline = [];
     this._livePartial = {};
     const runner = createSpeedRunner();
@@ -693,13 +706,14 @@ Page({
   },
 
   // =================================================================
-  // COPY REPORT, EVIDENCE POSTER SHARE/SAVE & WECHAT SHARE
+  // COPY REPORT (CHAT vs AGENT), POSTER SHARE/SAVE & WECHAT SHARE
   // =================================================================
-  onCopyReport() {
+  copyReportWithAudience(audience, toastMsg) {
     if (!this._lastMetrics || !this.data.vm) return;
     vibrate('light');
     const vm = this.data.vm;
     const report = buildMiniProgramReport(this._lastMetrics, vm.verdict, vm.grade, vm.score, {
+      audience: audience,
       currentPlan: this.data.currentPlan,
       currentPain: this.data.currentPain,
       wifiInfo: this._wifiRaw,
@@ -709,9 +723,17 @@ Page({
     wx.setClipboardData({
       data: report,
       success: function () {
-        wx.showToast({ title: '已复制，直接粘贴给 AI 即可调优', icon: 'none', duration: 2200 });
+        wx.showToast({ title: toastMsg, icon: 'none', duration: 2200 });
       },
     });
+  },
+
+  onCopyChatReport() {
+    this.copyReportWithAudience('chat', '已复制报告，可直接发给 AI 对话问修法');
+  },
+
+  onCopyAgentReport() {
+    this.copyReportWithAudience('agent', '已复制 Agent 自动排查指令');
   },
 
   renderPosterTempFile(loadingTitle, onReady) {
