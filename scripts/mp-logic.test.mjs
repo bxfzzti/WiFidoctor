@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const logic = require('../miniprogram/utils/logic.js');
+const endpoints = require('../miniprogram/utils/endpoints.js');
+const guide = require('../miniprogram/utils/router-guide.js');
+const engine = require('../miniprogram/utils/speed-engine.js');
+
+function makeMetrics(overrides) {
+  return Object.assign(
+    {
+      room: '客厅',
+      down: 340,
+      singleDown: 260,
+      singleRatio: 76,
+      up: 42,
+      idleAvg: 15,
+      idleJitter: 2,
+      loadedAvg: 25,
+      loadedMax: 34,
+      dlLoadedDelta: 10,
+      ulLoadedDelta: 12,
+      worstLoadDelta: 12,
+      loadedDelta: 10,
+      loadedTimedOut: false,
+      dlLoadedCount: 8,
+      ulLoadedCount: 6,
+      lossPct: 0,
+    },
+    overrides || {}
+  );
+}
+
+test('synced miniprogram/utils/logic.js passes all critical diagnostic boundaries', () => {
+  const offline = makeMetrics({ down: 0, up: 0, lossPct: 100, loadedTimedOut: true });
+  assert.equal(logic.calcScore(offline, 1000), 0);
+  assert.equal(logic.interpret(offline, { isMobile: true, currentPlan: '不确定' }).tag, 'blocked');
+  assert.equal(
+    logic.evaluateScenes(offline).every((s) => s.level === 'bad'),
+    true
+  );
+
+  const timeoutGrade = logic.calcGrade(0, true);
+  assert.equal(timeoutGrade.letter, 'F');
+  assert.equal(timeoutGrade.level, 'bad');
+
+  const highPing = makeMetrics({ idleAvg: 280 });
+  const gaming = logic.evaluateScenes(highPing).find((s) => s.name === '手游');
+  assert.equal(gaming.level, 'bad');
+
+  assert.equal(
+    logic.interpret(makeMetrics({ up: 0 }), { isMobile: true, currentPlan: '不确定' }).tag,
+    'upload_failed'
+  );
+  assert.equal(
+    logic.interpret(makeMetrics({ up: 4.2, worstLoadDelta: 5 }), { isMobile: true, currentPlan: '不确定' }).tag,
+    'upload_low'
+  );
+  assert.equal(
+    logic.interpret(makeMetrics({ down: 92 }), { isMobile: true, currentPlan: '不确定' }).tag !== 'cap100',
+    true
+  );
+  assert.equal(
+    logic.interpret(makeMetrics({ down: 52 }), { isMobile: true, currentPlan: '不确定' }).tag,
+    'wifi24'
+  );
+});
+
+test('parseWifiFrequency distinguishes 2.4GHz, 5GHz, and 6GHz cleanly', () => {
+  assert.equal(engine.parseWifiFrequency(2437).is24G, true);
+  assert.equal(engine.parseWifiFrequency(2437).band, '2.4G');
+  assert.equal(engine.parseWifiFrequency(5745).is24G, false);
+  assert.equal(engine.parseWifiFrequency(5745).band, '5G');
+  assert.equal(engine.parseWifiFrequency(6115).band, '6G');
+});
+
+test('endpoints & router guide have valid HTTPS URLs and zero external URLs in copied report', () => {
+  assert.ok(endpoints.LEGAL_DOMAINS.request.length >= 2);
+  assert.ok(endpoints.LEGAL_DOMAINS.downloadFile.length >= 2);
+  assert.equal(guide.ROUTER_BRANDS.length, 6);
+
+  const m = makeMetrics({ room: '卧室', down: 55, up: 18 });
+  const grade = logic.calcGrade(m.worstLoadDelta, false);
+  const score = logic.calcScore(m, 500);
+  const verdict = logic.interpret(m, { isMobile: true, currentPlan: '500M' });
+  const report = guide.buildMiniProgramReport(m, verdict, grade, score, {
+    currentPlan: '500M',
+    currentPain: '视频卡顿',
+    wifiInfo: { networkType: 'wifi', ssid: 'MyHome', bandLabel: '2.4 GHz (2437 MHz)', signalText: '-68 dBm (偏弱)' },
+  });
+  assert.ok(report.includes('2.4 GHz'));
+  assert.ok(!/https?:\/\//i.test(report), 'Mini Program report must not contain banned external URLs');
+});

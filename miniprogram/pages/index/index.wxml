@@ -1,0 +1,279 @@
+<view class="page-root">
+  <!-- Top Mode Switcher -->
+  <view class="top-nav">
+    <view class="brand-row">
+      <view class="brand-dot"></view>
+      <text class="brand-name">WiFidoctor</text>
+      <text class="brand-tag">测速定界</text>
+    </view>
+    <view class="seg-tabs">
+      <view class="seg-tab {{activeTab === 'speed' ? 'seg-active' : ''}}" data-tab="speed" bindtap="onSwitchTab">一键测速</view>
+      <view class="seg-tab {{activeTab === 'router' ? 'seg-active' : ''}}" data-tab="router" bindtap="onSwitchTab">路由调优</view>
+    </view>
+  </view>
+
+  <!-- TAB 1: SPEEDTEST & HARDWARE WIFI DIAGNOSTIC -->
+  <view wx:if="{{activeTab === 'speed'}}" class="main-wrap">
+    <!-- Native Wi-Fi Hardware Inspector Card -->
+    <view class="wifi-bar">
+      <view class="wifi-left">
+        <view class="wifi-dot {{wifiInfo.is24G ? 'dot-warn' : (wifiInfo.isConnected ? 'dot-good' : 'dot-bad')}}"></view>
+        <view class="wifi-meta">
+          <text class="wifi-title">{{wifiInfo.headline}}</text>
+          <text wx:if="{{wifiInfo.subline}}" class="wifi-sub">{{wifiInfo.subline}}</text>
+        </view>
+      </view>
+      <button class="wifi-btn" bindtap="onInspectWifi">{{wifiInfo.checked ? '刷新频段' : '读 2.4G/5G'}}</button>
+    </view>
+
+    <!-- Primary Speedtest Card -->
+    <view class="glass-card hero-card">
+      <!-- Room Selector -->
+      <view class="pill-row">
+        <text class="pill-label">位置</text>
+        <scroll-view scroll-x="true" class="pill-scroll" enable-flex="true">
+          <view class="pill-track">
+            <view
+              wx:for="{{rooms}}"
+              wx:key="*this"
+              class="pill {{currentRoom === item ? 'pill-active' : ''}}"
+              data-room="{{item}}"
+              bindtap="onSelectRoom"
+            >{{item}}</view>
+          </view>
+        </scroll-view>
+      </view>
+
+      <!-- Live Speed Readout -->
+      <view class="gauge-box">
+        <view class="gauge-row">
+          <text class="gauge-num">{{gaugeText}}</text>
+          <text class="gauge-unit">Mbps</text>
+        </view>
+        <text class="gauge-sub">{{statusText}}</text>
+      </view>
+
+      <!-- Action Button -->
+      <button class="btn-primary {{testing ? 'btn-stop' : ''}}" bindtap="onToggleTest">
+        {{testing ? '停止测速' : (hasResult ? '再测一次' : '开始测速')}}
+      </button>
+
+      <!-- Mode Toggle -->
+      <view class="mode-row">
+        <view class="mode-group">
+          <view class="mode-btn {{mode === 'fast' ? 'mode-active' : ''}}" data-mode="fast" bindtap="onSelectMode">快速 (~8秒)</view>
+          <view class="mode-btn {{mode === 'precise' ? 'mode-active' : ''}}" data-mode="precise" bindtap="onSelectMode">精准 (~14秒)</view>
+        </view>
+        <text class="mode-hint">国内多线并发</text>
+      </view>
+
+      <!-- Progress Bar -->
+      <view wx:if="{{testing || hasResult}}" class="prog-wrap">
+        <view class="prog-fill" style="width: {{progressPct}}%;"></view>
+      </view>
+
+      <!-- Real-Time Dual-Scale Canvas 2D Waveform -->
+      <view wx:if="{{showWave}}" class="wave-box">
+        <view class="wave-head">
+          <text class="wave-title">{{waveCaption}}</text>
+          <view class="wave-legend">
+            <text class="lg-single">● 单流</text>
+            <text class="lg-multi">● 多线</text>
+            <text class="lg-up">● 上传</text>
+          </view>
+        </view>
+        <canvas type="2d" id="waveCanvas" class="wave-canvas"></canvas>
+      </view>
+    </view>
+
+    <!-- Result Summary & Verdict -->
+    <view wx:if="{{hasResult && vm}}" class="result-stack">
+      <!-- Score & Bufferbloat Banner -->
+      <view class="glass-card verdict-card bd-{{vm.verdict.level}}">
+        <view class="badge-row">
+          <text class="tag-pill st-{{vm.verdict.level}}">{{vm.verdict.lamp}}</text>
+          <text class="tag-pill st-{{vm.scoreLevel}}">健康分 {{vm.score}}</text>
+          <text class="tag-pill st-{{vm.grade.level}}">Bufferbloat {{vm.grade.letter}}</text>
+        </view>
+
+        <!-- 4 Scene Badges -->
+        <view class="scene-row">
+          <view wx:for="{{vm.scenes}}" wx:key="name" class="scene-chip st-{{item.level}}">
+            <text>{{item.name}}·{{item.text}}</text>
+          </view>
+        </view>
+
+        <text class="verdict-head">{{vm.verdict.head}}</text>
+        <text class="verdict-desc">{{vm.verdict.desc}}</text>
+
+        <view wx:if="{{wifi24Banner}}" class="wifi24-alert">
+          <text>{{wifi24Banner}}</text>
+        </view>
+
+        <!-- Actionable Next Steps -->
+        <view class="steps-box">
+          <view wx:for="{{vm.verdict.steps}}" wx:key="*this" class="step-line">
+            <text class="step-idx">{{index + 1}}.</text>
+            <text class="step-txt">{{item}}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 4 Core Metric Tiles -->
+      <view class="metric-grid">
+        <view class="metric-tile">
+          <text class="m-label">国内多线下载</text>
+          <view class="m-val-row">
+            <text class="m-val">{{vm.metrics.down}}</text>
+            <text class="m-unit">Mbps</text>
+          </view>
+          <text class="m-sub">单线程 {{vm.metrics.singleDown}} M（占 {{vm.metrics.singleRatio}}%）</text>
+        </view>
+        <view class="metric-tile">
+          <text class="m-label">国内并发上传</text>
+          <view class="m-val-row">
+            <text class="m-val">{{vm.metrics.up}}</text>
+            <text class="m-unit">Mbps</text>
+          </view>
+          <text class="m-sub">上传负载 +{{vm.metrics.ulLoadedDelta}} ms</text>
+        </view>
+        <view class="metric-tile">
+          <text class="m-label">空闲延迟 / 抖动</text>
+          <view class="m-val-row">
+            <text class="m-val">{{vm.metrics.idleAvg}}</text>
+            <text class="m-unit">ms</text>
+          </view>
+          <text class="m-sub">抖动 {{vm.metrics.idleJitter}} ms · 丢包 {{vm.metrics.lossPct}}%</text>
+        </view>
+        <view class="metric-tile">
+          <text class="m-label">高负载延迟增幅</text>
+          <view class="m-val-row">
+            <text class="m-val">{{vm.loadMainText}}</text>
+            <text wx:if="{{!vm.metrics.loadedTimedOut}}" class="m-unit">ms</text>
+          </view>
+          <text class="m-sub">下载 +{{vm.metrics.dlLoadedDelta}} / 峰值 {{vm.metrics.loadedMax}} ms</text>
+        </view>
+      </view>
+
+      <!-- Action Buttons -->
+      <view class="glass-card action-card">
+        <button class="btn-primary btn-copy" bindtap="onCopyReport">复制完整体检报告（可发给 AI 深查）</button>
+        <view class="sub-btn-row">
+          <button class="btn-secondary" loading="{{posterBusy}}" bindtap="onSavePoster">保存成绩单</button>
+          <button class="btn-secondary" open-type="share">转发给家人</button>
+          <button class="btn-secondary" data-tab="router" bindtap="onSwitchTab">去调路由器</button>
+        </view>
+
+        <!-- Collapsible Plan & Pain-Point Refinement -->
+        <view class="expand-bar" bindtap="onToggleMore">
+          <text class="expand-title">补充宽带套餐 / 卡顿痛点（更精准判断达标率）</text>
+          <text class="expand-arrow">{{moreOpen ? '收起 ▲' : '展开 ▼'}}</text>
+        </view>
+        <view wx:if="{{moreOpen}}" class="more-box">
+          <text class="sub-kicker">我家宽带套餐</text>
+          <view class="chip-wrap">
+            <view
+              wx:for="{{plans}}"
+              wx:key="*this"
+              class="chip {{currentPlan === item ? 'chip-active' : ''}}"
+              data-plan="{{item}}"
+              bindtap="onSelectPlan"
+            >{{item}}</view>
+          </view>
+          <text class="sub-kicker" style="margin-top: 20rpx;">主要遇到什么问题</text>
+          <view class="chip-wrap">
+            <view
+              wx:for="{{pains}}"
+              wx:key="*this"
+              class="chip {{currentPain === item ? 'chip-active' : ''}}"
+              data-pain="{{item}}"
+              bindtap="onSelectPain"
+            >{{item}}</view>
+          </view>
+        </view>
+      </view>
+
+      <!-- Multi-Room Comparison History -->
+      <view wx:if="{{history.length > 0}}" class="glass-card history-card">
+        <view class="hist-head">
+          <text class="hist-title">多房间测速对比（最近 {{history.length}} 次）</text>
+          <text class="hist-clear" bindtap="onClearHistory">清空</text>
+        </view>
+        <text wx:if="{{historySummary}}" class="hist-summary">{{historySummary}}</text>
+        <view wx:for="{{history}}" wx:key="id" class="hist-row">
+          <view class="hist-room-col">
+            <text class="hist-room">{{item.room}}</text>
+            <text class="hist-time">{{item.bandTag ? item.bandTag + ' · ' : ''}}{{item.time}}</text>
+          </view>
+          <text class="hist-val">↓{{item.down}}M  ↑{{item.up}}M</text>
+          <text class="hist-grade st-{{item.gradeLevel}}">{{item.gradeLetter}}</text>
+        </view>
+      </view>
+
+      <!-- Optional WeChat Native Traffic Master Ad Slot (auto-hidden when AD_UNIT_ID is empty) -->
+      <view wx:if="{{adUnitId}}" class="ad-wrap">
+        <ad unit-id="{{adUnitId}}" class="ad-slot"></ad>
+      </view>
+    </view>
+  </view>
+
+  <!-- TAB 2: 6-BRAND ROUTER TUNING GUIDE -->
+  <view wx:if="{{activeTab === 'router'}}" class="main-wrap">
+    <view class="glass-card">
+      <text class="sec-kicker">安全边界说明</text>
+      <text class="sec-title">每次只改 1 项参数，改完同位置复测对比</text>
+      <text class="sec-desc">本工具纯本地只读测速，不索要路由器密码。按你家的路由器品牌查看精确后台入口，未核实光猫已桥接且手握宽带账密前，绝不要盲改 PPPoE。</text>
+
+      <!-- Brand Selector -->
+      <view class="chip-wrap" style="margin-top: 24rpx;">
+        <view
+          wx:for="{{brands}}"
+          wx:key="id"
+          class="chip {{selectedBrandId === item.id ? 'chip-active' : ''}}"
+          data-id="{{item.id}}"
+          bindtap="onSelectBrand"
+        >{{item.name}}</view>
+      </view>
+
+      <!-- Active Brand Detail -->
+      <view wx:if="{{activeBrand}}" class="brand-detail">
+        <view class="bd-item">
+          <text class="bd-key">管理入口</text>
+          <text class="bd-val">{{activeBrand.adminHint}}</text>
+        </view>
+        <view class="bd-item">
+          <text class="bd-key">查 WAN 口协商</text>
+          <text class="bd-val">{{activeBrand.wanPath}}</text>
+        </view>
+        <view class="bd-item">
+          <text class="bd-key">Wi-Fi 信道与频宽</text>
+          <text class="bd-val">{{activeBrand.wifiPath}}</text>
+        </view>
+        <view class="bd-item">
+          <text class="bd-key">Bufferbloat / QoS</text>
+          <text class="bd-val">{{activeBrand.qosPath}}</text>
+        </view>
+        <view class="bd-tip">
+          <text>调优贴士：{{activeBrand.tip}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- Universal Golden Rules -->
+    <view class="glass-card" style="margin-top: 22rpx;">
+      <text class="sec-kicker">高频排障黄金法则</text>
+      <view wx:for="{{quickRules}}" wx:key="title" class="rule-item">
+        <text class="rule-title">{{index + 1}}. {{item.title}}</text>
+        <text class="rule-body">{{item.action}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- Footer Note -->
+  <view class="footer-note">
+    <text>WiFidoctor · 开源家庭网络诊断工作台 · 纯本地运行，不采集宽带或 Wi-Fi 密码</text>
+  </view>
+
+  <!-- Hidden Offscreen Canvas 2D for Crisp High-DPI Score Card Export -->
+  <canvas type="2d" id="posterCanvas" class="poster-canvas"></canvas>
+</view>

@@ -1,0 +1,17 @@
+{
+  "name": "wifidoctor-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WiFidoctor Skill, Web Speedtest & WeChat Mini Program dual-platform tooling",
+  "scripts": {
+    "sync:mp": "node scripts/sync-mp-core.mjs",
+    "sync:mp:check": "node scripts/sync-mp-core.mjs --check",
+    "test:mp": "node scripts/sync-mp-core.mjs --check && node --test scripts/mp-logic.test.mjs",
+    "mp:check": "node scripts/mp-ci.mjs check",
+    "mp:preview": "node scripts/mp-ci.mjs preview",
+    "mp:upload": "node scripts/mp-ci.mjs upload"
+  },
+  "devDependencies": {
+    "miniprogram-ci": "^2.0.0"
+  }
+}

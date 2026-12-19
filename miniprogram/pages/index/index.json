@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "WiFidoctor 测速诊断",
+  "navigationBarBackgroundColor": "#000000",
+  "navigationBarTextStyle": "white",
+  "backgroundColor": "#000000",
+  "enablePullDownRefresh": false
+}
