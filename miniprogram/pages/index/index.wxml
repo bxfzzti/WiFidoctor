@@ -26,7 +26,7 @@
       <button class="wifi-btn" bindtap="onInspectWifi">{{wifiInfo.checked ? '刷新频段' : '读 2.4G/5G'}}</button>
     </view>
 
-    <!-- Primary Speedtest Card -->
+    <!-- Primary Speedtest Card (Pre-Mounted Telemetry: Zero Layout Shift) -->
     <view class="glass-card hero-card">
       <!-- Room Selector -->
       <view class="pill-row">
@@ -47,37 +47,37 @@
       <!-- Live Speed Readout -->
       <view class="gauge-box">
         <view class="gauge-row">
-          <text class="gauge-num">{{gaugeText}}</text>
+          <text class="gauge-num {{!testing && !hasResult ? 'gauge-idle' : ''}}">{{gaugeText}}</text>
           <text class="gauge-unit">Mbps</text>
         </view>
         <text class="gauge-sub">{{statusText}}</text>
       </view>
 
-      <!-- Compact 4-Column KPI Strip (replaces redundant metric cards below verdict) -->
-      <view wx:if="{{hasResult && vm && !testing}}" class="kpi-strip">
+      <!-- Pre-Mounted 4-Column Live KPI Strip (updates live stage by stage) -->
+      <view class="kpi-strip">
         <view class="kpi-cell">
           <text class="kpi-key">单线程</text>
-          <text class="kpi-val">{{vm.metrics.singleDown}}<text class="kpi-u">M</text></text>
-          <text class="kpi-sub">占 {{vm.metrics.singleRatio}}%</text>
+          <text class="kpi-val {{kpi.singleReady ? 'kpi-live' : 'kpi-dim'}}">{{kpi.singleVal}}<text wx:if="{{kpi.singleUnit}}" class="kpi-u">{{kpi.singleUnit}}</text></text>
+          <text class="kpi-sub">{{kpi.singleSub}}</text>
         </view>
         <view class="kpi-cell">
           <text class="kpi-key">上传</text>
-          <text class="kpi-val">{{vm.metrics.up}}<text class="kpi-u">M</text></text>
-          <text class="kpi-sub">+{{vm.metrics.ulLoadedDelta}}ms</text>
+          <text class="kpi-val {{kpi.upReady ? 'kpi-live' : 'kpi-dim'}}">{{kpi.upVal}}<text wx:if="{{kpi.upUnit}}" class="kpi-u">{{kpi.upUnit}}</text></text>
+          <text class="kpi-sub">{{kpi.upSub}}</text>
         </view>
         <view class="kpi-cell">
           <text class="kpi-key">空闲延迟</text>
-          <text class="kpi-val">{{vm.metrics.idleAvg}}<text class="kpi-u">ms</text></text>
-          <text class="kpi-sub">丢包 {{vm.metrics.lossPct}}%</text>
+          <text class="kpi-val {{kpi.pingReady ? 'kpi-live' : 'kpi-dim'}}">{{kpi.pingVal}}<text wx:if="{{kpi.pingUnit}}" class="kpi-u">{{kpi.pingUnit}}</text></text>
+          <text class="kpi-sub">{{kpi.pingSub}}</text>
         </view>
         <view class="kpi-cell">
           <text class="kpi-key">负载增幅</text>
-          <text class="kpi-val">{{vm.loadMainText}}<text wx:if="{{!vm.metrics.loadedTimedOut}}" class="kpi-u">ms</text></text>
-          <text class="kpi-sub">{{vm.grade.letter}} 级</text>
+          <text class="kpi-val {{kpi.loadReady ? 'kpi-live' : 'kpi-dim'}}">{{kpi.loadVal}}<text wx:if="{{kpi.loadUnit}}" class="kpi-u">{{kpi.loadUnit}}</text></text>
+          <text class="kpi-sub">{{kpi.loadSub}}</text>
         </view>
       </view>
 
-      <!-- Primary Action Row (Zero Duplication: Share Result + Retest side by side) -->
+      <!-- Primary Action Row -->
       <view wx:if="{{hasResult && !testing}}" class="hero-action-pair">
         <button class="btn-share-result" loading="{{posterBusy}}" bindtap="onSharePoster">转发测速结果</button>
         <button class="btn-retest-pair" bindtap="onToggleTest">再测一次</button>
@@ -92,16 +92,16 @@
           <view class="mode-btn {{mode === 'fast' ? 'mode-active' : ''}}" data-mode="fast" bindtap="onSelectMode">快速 (~8秒)</view>
           <view class="mode-btn {{mode === 'precise' ? 'mode-active' : ''}}" data-mode="precise" bindtap="onSelectMode">精准 (~14秒)</view>
         </view>
-        <text class="mode-hint">国内多线并发</text>
+        <text class="mode-hint">国内 8 路并发</text>
       </view>
 
       <!-- Progress Bar -->
-      <view wx:if="{{testing || hasResult}}" class="prog-wrap">
+      <view class="prog-wrap">
         <view class="prog-fill" style="width: {{progressPct}}%;"></view>
       </view>
 
-      <!-- Real-Time Dual-Scale Canvas 2D Waveform -->
-      <view wx:if="{{showWave}}" class="wave-box">
+      <!-- Pre-Mounted Oscilloscope Waveform Canvas -->
+      <view class="wave-box">
         <view class="wave-head">
           <text class="wave-title">{{waveCaption}}</text>
           <view class="wave-legend">
@@ -114,96 +114,119 @@
       </view>
     </view>
 
-    <!-- Card 2: Diagnostic Verdict & AI Tuning Handoff (physically separated from Share) -->
-    <view wx:if="{{hasResult && vm}}" class="result-stack">
-      <view class="glass-card verdict-card bd-{{vm.verdict.level}}">
-        <view class="badge-row">
-          <text class="tag-pill st-{{vm.verdict.level}}">{{vm.verdict.lamp}}</text>
-          <text class="tag-pill st-{{vm.scoreLevel}}">健康分 {{vm.score}}</text>
-          <text class="tag-pill st-{{vm.grade.level}}">Bufferbloat {{vm.grade.letter}}</text>
-        </view>
-
-        <!-- 4 Scene Badges -->
-        <view class="scene-row">
-          <view wx:for="{{vm.scenes}}" wx:key="name" class="scene-chip st-{{item.level}}">
-            <text>{{item.name}}·{{item.text}}</text>
+    <!-- Card 2A: Pre-Test & Live 4-Step Inspection Console (fills launch view & animates during test) -->
+    <view wx:if="{{!hasResult || testing}}" class="glass-card check-card">
+      <view class="check-head">
+        <text class="check-title">{{testing ? '正在逐项执行深度体检' : '4 项深度网络体检'}}</text>
+        <text class="check-badge">{{testing ? progressPct + '%' : '全自动定界'}}</text>
+      </view>
+      <view class="check-list">
+        <view wx:for="{{checkItems}}" wx:key="id" class="check-row ck-{{item.state}}">
+          <view class="ck-dot"></view>
+          <view class="ck-body">
+            <text class="ck-name">{{item.name}}</text>
+            <text class="ck-desc">{{item.desc}}</text>
           </view>
+          <text class="ck-status">{{item.status}}</text>
         </view>
+      </view>
+      <view class="scene-preview-row">
+        <text class="sp-label">完成后自动评估：</text>
+        <text class="sp-tag">刷视频</text>
+        <text class="sp-tag">4K/投屏</text>
+        <text class="sp-tag">视频会议</text>
+        <text class="sp-tag">手游</text>
+      </view>
+    </view>
 
-        <text class="verdict-head">{{vm.verdict.head}}</text>
-        <text class="verdict-desc">{{vm.verdict.desc}}</text>
+    <!-- Card 2B: Diagnostic Verdict & AI Tuning Handoff (replaces checklist on completion) -->
+    <view wx:if="{{hasResult && vm && !testing}}" class="glass-card verdict-card bd-{{vm.verdict.level}}">
+      <view class="badge-row">
+        <text class="tag-pill st-{{vm.verdict.level}}">{{vm.verdict.lamp}}</text>
+        <text class="tag-pill st-{{vm.scoreLevel}}">健康分 {{vm.score}}</text>
+        <text class="tag-pill st-{{vm.grade.level}}">Bufferbloat {{vm.grade.letter}}</text>
+      </view>
 
-        <view wx:if="{{wifi24Banner}}" class="wifi24-alert">
-          <text>{{wifi24Banner}}</text>
-        </view>
-
-        <!-- Actionable Next Steps -->
-        <view class="steps-box">
-          <view wx:for="{{vm.verdict.steps}}" wx:key="*this" class="step-line">
-            <text class="step-idx">{{index + 1}}.</text>
-            <text class="step-txt">{{item}}</text>
-          </view>
-        </view>
-
-        <!-- AI Deep-Tuning CTA placed directly inside Verdict Card -->
-        <view class="ai-handoff-wrap">
-          <button class="btn-ai-copy" bindtap="onCopyReport">复制结果给 AI 调优</button>
-          <view class="tool-sub-row">
-            <button class="btn-tool-ghost" loading="{{posterBusy}}" bindtap="onSavePoster">保存结果图</button>
-            <button class="btn-tool-ghost" data-tab="router" bindtap="onSwitchTab">路由器调优指南</button>
-          </view>
-        </view>
-
-        <!-- Collapsible Plan & Pain-Point Refinement -->
-        <view class="expand-bar" bindtap="onToggleMore">
-          <text class="expand-title">补充宽带套餐 / 卡顿痛点（校准达标率）</text>
-          <text class="expand-arrow">{{moreOpen ? '收起 ▲' : '展开 ▼'}}</text>
-        </view>
-        <view wx:if="{{moreOpen}}" class="more-box">
-          <text class="sub-kicker">我家宽带套餐</text>
-          <view class="chip-wrap">
-            <view
-              wx:for="{{plans}}"
-              wx:key="*this"
-              class="chip {{currentPlan === item ? 'chip-active' : ''}}"
-              data-plan="{{item}}"
-              bindtap="onSelectPlan"
-            >{{item}}</view>
-          </view>
-          <text class="sub-kicker" style="margin-top: 20rpx;">主要遇到什么问题</text>
-          <view class="chip-wrap">
-            <view
-              wx:for="{{pains}}"
-              wx:key="*this"
-              class="chip {{currentPain === item ? 'chip-active' : ''}}"
-              data-pain="{{item}}"
-              bindtap="onSelectPain"
-            >{{item}}</view>
-          </view>
+      <!-- 4 Scene Badges -->
+      <view class="scene-row">
+        <view wx:for="{{vm.scenes}}" wx:key="name" class="scene-chip st-{{item.level}}">
+          <text>{{item.name}}·{{item.text}}</text>
         </view>
       </view>
 
-      <!-- Multi-Room Comparison History -->
-      <view wx:if="{{history.length > 0}}" class="glass-card history-card">
-        <view class="hist-head">
-          <text class="hist-title">多房间测速对比（最近 {{history.length}} 次）</text>
-          <text class="hist-clear" bindtap="onClearHistory">清空</text>
-        </view>
-        <text wx:if="{{historySummary}}" class="hist-summary">{{historySummary}}</text>
-        <view wx:for="{{history}}" wx:key="id" class="hist-row">
-          <view class="hist-room-col">
-            <text class="hist-room">{{item.room}}</text>
-            <text class="hist-time">{{item.bandTag ? item.bandTag + ' · ' : ''}}{{item.time}}</text>
-          </view>
-          <text class="hist-val">↓{{item.down}}M  ↑{{item.up}}M</text>
-          <text class="hist-grade st-{{item.gradeLevel}}">{{item.gradeLetter}}</text>
+      <text class="verdict-head">{{vm.verdict.head}}</text>
+      <text class="verdict-desc">{{vm.verdict.desc}}</text>
+
+      <view wx:if="{{wifi24Banner}}" class="wifi24-alert">
+        <text>{{wifi24Banner}}</text>
+      </view>
+
+      <!-- Actionable Next Steps -->
+      <view class="steps-box">
+        <view wx:for="{{vm.verdict.steps}}" wx:key="*this" class="step-line">
+          <text class="step-idx">{{index + 1}}.</text>
+          <text class="step-txt">{{item}}</text>
         </view>
       </view>
 
-      <!-- Optional WeChat Native Traffic Master Ad Slot (auto-hidden when AD_UNIT_ID is empty) -->
-      <view wx:if="{{adUnitId}}" class="ad-wrap">
-        <ad unit-id="{{adUnitId}}" class="ad-slot"></ad>
+      <!-- AI Deep-Tuning CTA inside Verdict Card -->
+      <view class="ai-handoff-wrap">
+        <button class="btn-ai-copy" bindtap="onCopyReport">复制结果给 AI 调优</button>
+        <view class="tool-sub-row">
+          <button class="btn-tool-ghost" loading="{{posterBusy}}" bindtap="onSavePoster">保存结果图</button>
+          <button class="btn-tool-ghost" data-tab="router" bindtap="onSwitchTab">路由器调优指南</button>
+        </view>
       </view>
+
+      <!-- Collapsible Plan & Pain-Point Refinement -->
+      <view class="expand-bar" bindtap="onToggleMore">
+        <text class="expand-title">补充宽带套餐 / 卡顿痛点（校准达标率）</text>
+        <text class="expand-arrow">{{moreOpen ? '收起 ▲' : '展开 ▼'}}</text>
+      </view>
+      <view wx:if="{{moreOpen}}" class="more-box">
+        <text class="sub-kicker">我家宽带套餐</text>
+        <view class="chip-wrap">
+          <view
+            wx:for="{{plans}}"
+            wx:key="*this"
+            class="chip {{currentPlan === item ? 'chip-active' : ''}}"
+            data-plan="{{item}}"
+            bindtap="onSelectPlan"
+          >{{item}}</view>
+        </view>
+        <text class="sub-kicker" style="margin-top: 20rpx;">主要遇到什么问题</text>
+        <view class="chip-wrap">
+          <view
+            wx:for="{{pains}}"
+            wx:key="*this"
+            class="chip {{currentPain === item ? 'chip-active' : ''}}"
+            data-pain="{{item}}"
+            bindtap="onSelectPain"
+          >{{item}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- Card 3: Multi-Room Comparison History (always visible whenever history exists) -->
+    <view wx:if="{{history.length > 0}}" class="glass-card history-card">
+      <view class="hist-head">
+        <text class="hist-title">多房间测速对比（最近 {{history.length}} 次）</text>
+        <text class="hist-clear" bindtap="onClearHistory">清空</text>
+      </view>
+      <text wx:if="{{historySummary}}" class="hist-summary">{{historySummary}}</text>
+      <view wx:for="{{history}}" wx:key="id" class="hist-row">
+        <view class="hist-room-col">
+          <text class="hist-room">{{item.room}}</text>
+          <text class="hist-time">{{item.bandTag ? item.bandTag + ' · ' : ''}}{{item.time}}</text>
+        </view>
+        <text class="hist-val">↓{{item.down}}M  ↑{{item.up}}M</text>
+        <text class="hist-grade st-{{item.gradeLevel}}">{{item.gradeLetter}}</text>
+      </view>
+    </view>
+
+    <!-- Optional WeChat Native Traffic Master Ad Slot (auto-hidden when AD_UNIT_ID is empty) -->
+    <view wx:if="{{hasResult && adUnitId}}" class="ad-wrap">
+      <ad unit-id="{{adUnitId}}" class="ad-slot"></ad>
     </view>
   </view>
 
@@ -259,9 +282,9 @@
     </view>
   </view>
 
-  <!-- Footer Note -->
+  <!-- Single-Line Crisp Footer Note -->
   <view class="footer-note">
-    <text>WiFidoctor · 开源家庭网络诊断工作台 · 纯本地运行，不采集宽带或 Wi-Fi 密码</text>
+    <text>WiFidoctor · 纯本地测速与网络诊断 · 不采集任何密码</text>
   </view>
 
   <!-- Hidden Offscreen Canvas 2D for Crisp High-DPI Score Card Export -->

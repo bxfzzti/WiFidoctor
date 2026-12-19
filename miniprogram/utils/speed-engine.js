@@ -629,7 +629,18 @@ function createSpeedRunner() {
       };
     }
 
-    onUpdate({ stage: 'single', pct: 24, liveMbps: 0, label: '第 2/4 步：单流预热测速（锚定首字节）...', timeline: allTimeline });
+    onUpdate({
+      stage: 'single',
+      pct: 24,
+      liveMbps: 0,
+      label: '第 2/4 步：单流预热测速（锚定首字节）...',
+      timeline: allTimeline,
+      partial: {
+        idleAvg: pingRes.stats.avg,
+        idleJitter: pingRes.stats.jitter,
+        lossPct: pingRes.lossPct,
+      },
+    });
     const dlRes = await runSeamlessDownload(
       {
         singleTargetMs: cfg.singleTargetMs,
@@ -644,8 +655,9 @@ function createSpeedRunner() {
               stage: 'multi',
               pct: 44,
               liveMbps: singleMbps,
-              label: '第 3/4 步：8 路并发拉满千兆下行与负载延迟...',
+              label: '第 3/4 步：8 路并发拉满下行与负载延迟...',
               timeline: allTimeline.concat(seg),
+              partial: { singleDown: singleMbps },
             });
           }
         },
@@ -667,7 +679,20 @@ function createSpeedRunner() {
     if (state.aborted) return { aborted: true };
     for (let i = 0; i < dlRes.timeline.length; i++) allTimeline.push(dlRes.timeline[i]);
 
-    onUpdate({ stage: 'up', pct: 74, liveMbps: 0, label: '第 4/4 步：4 路长连接测量上传与上行 Bufferbloat...', timeline: allTimeline });
+    const midDlDelta = dlRes.loadedCount > 0 ? +Math.max(0, dlRes.loaded.avg - pingRes.stats.avg).toFixed(1) : 0;
+    onUpdate({
+      stage: 'up',
+      pct: 74,
+      liveMbps: 0,
+      label: '第 4/4 步：4 路长连接测量上传与上行 Bufferbloat...',
+      timeline: allTimeline,
+      partial: {
+        down: dlRes.mbps,
+        singleDown: dlRes.singleDown,
+        dlLoadedDelta: midDlDelta,
+        dlLoadedCount: dlRes.loadedCount,
+      },
+    });
     const upRes = await runUploadPhase(
       {
         concurrency: 4,

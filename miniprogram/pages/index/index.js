@@ -71,6 +71,55 @@ function computeHistorySummary(list) {
   return '最高 ' + maxDown + 'M vs 最低 ' + minDown + 'M（落差 ' + diffPct + '%）';
 }
 
+function createIdleKpi() {
+  return {
+    singleVal: '—',
+    singleUnit: '',
+    singleSub: '待测',
+    singleReady: false,
+    upVal: '—',
+    upUnit: '',
+    upSub: '待测',
+    upReady: false,
+    pingVal: '—',
+    pingUnit: '',
+    pingSub: '待测',
+    pingReady: false,
+    loadVal: '—',
+    loadUnit: '',
+    loadSub: '待测',
+    loadReady: false,
+  };
+}
+
+function createIdleCheckItems() {
+  return [
+    { id: 'ping', name: '空闲延迟与丢包', desc: '测国内边缘真实 RTT，排查抖动丢包', state: 'idle', status: '待测' },
+    { id: 'single', name: '单线程下载', desc: '揪出微丢包、伪千兆与单流掉速', state: 'idle', status: '待测' },
+    { id: 'multi', name: '8 路并发下载', desc: '测清宽带真实应用层吞吐上限', state: 'idle', status: '待测' },
+    { id: 'up', name: '并发上传与 Bufferbloat', desc: '满载排队延迟与 4 大场景评级', state: 'idle', status: '待测' },
+  ];
+}
+
+function buildLiveCheckItems(stage, live) {
+  const items = createIdleCheckItems();
+  const order = { ping: 0, single: 1, multi: 2, up: 3 };
+  const curIdx = order[stage] !== undefined ? order[stage] : -1;
+  for (let i = 0; i < items.length; i++) {
+    if (i < curIdx) {
+      items[i].state = 'done';
+      if (i === 0 && live.idleAvg !== undefined) items[i].status = live.idleAvg + ' ms';
+      else if (i === 1 && live.singleDown !== undefined) items[i].status = live.singleDown + ' M';
+      else if (i === 2 && live.down !== undefined) items[i].status = live.down + ' M';
+      else items[i].status = '已完成';
+    } else if (i === curIdx) {
+      items[i].state = 'active';
+      items[i].status = '检测中';
+    }
+  }
+  return items;
+}
+
 Page({
   data: {
     activeTab: 'speed',
@@ -94,18 +143,19 @@ Page({
       checked: false,
       is24G: false,
       headline: '检测当前联网方式中...',
-      subline: '点击右侧可读取 2.4G / 5G 频段与信号强度',
+      subline: '点右侧识别当前 2.4G / 5G 频段与信号',
     },
 
     testing: false,
     hasResult: false,
-    showWave: false,
     moreOpen: false,
     posterBusy: false,
     gaugeText: '0.0',
-    statusText: '点一下，测清真实下载、单线程、上传与 Bufferbloat 排队延迟',
+    statusText: '点一下，测清真实下载、单线程、上传与 Bufferbloat 延迟',
     progressPct: 0,
-    waveCaption: '实时吞吐曲线',
+    waveCaption: '实时吞吐曲线 · 点击开始测速后绘制',
+    kpi: createIdleKpi(),
+    checkItems: createIdleCheckItems(),
 
     vm: null,
     wifi24Banner: '',
@@ -118,6 +168,7 @@ Page({
     this._timeline = [];
     this._lastMetrics = null;
     this._wifiRaw = null;
+    this._livePartial = {};
     this._waveInitToken = 0;
     this._waveRetryTimer = null;
 
@@ -133,6 +184,10 @@ Page({
     });
 
     this.refreshNetworkType();
+  },
+
+  onReady() {
+    this.scheduleWaveDraw(0);
   },
 
   onUnload() {
@@ -159,7 +214,7 @@ Page({
       const headline = labelMap[type] || '当前联网：' + type.toUpperCase();
       const subline =
         type === 'wifi'
-          ? '点右侧可直读手机当前 2.4G / 5G 频段与信号强度'
+          ? '点右侧识别当前 2.4G / 5G 频段与信号'
           : '测家庭宽带/路由器请先连上家中 Wi-Fi';
       self._wifiRaw = { networkType: type };
       self.setData({
@@ -220,7 +275,7 @@ Page({
     if (!tab || tab === this.data.activeTab) return;
     vibrate('light');
     this.setData({ activeTab: tab });
-    if (tab === 'speed' && this.data.showWave && this._timeline.length > 0) {
+    if (tab === 'speed') {
       this.scheduleWaveDraw(0);
     }
   },
@@ -294,6 +349,7 @@ Page({
 
     vibrate('medium');
     this._timeline = [];
+    this._livePartial = {};
     const runner = createSpeedRunner();
     this._runner = runner;
     const room = this.data.currentRoom;
@@ -302,12 +358,14 @@ Page({
 
     this.setData({
       testing: true,
-      showWave: true,
       progressPct: 5,
       gaugeText: '0.0',
-      statusText: '[' + room + '] 正在初始化国内多线测速...',
+      statusText: '[' + room + '] 正在初始化国内 8 路并发测速...',
       waveCaption: '实时吞吐曲线（采集准备中）',
+      kpi: createIdleKpi(),
+      checkItems: buildLiveCheckItems('ping', {}),
     });
+    this.scheduleWaveDraw(0);
 
     runner
       .run({
@@ -316,10 +374,66 @@ Page({
         onUpdate: function (ev) {
           if (self._runner !== runner) return;
           self._timeline = ev.timeline || [];
+          const live = self._livePartial;
+          let kpiChanged = false;
+          if (ev.partial) {
+            if (ev.partial.idleAvg !== undefined) {
+              live.idleAvg = ev.partial.idleAvg;
+              live.lossPct = ev.partial.lossPct;
+              kpiChanged = true;
+            }
+            if (ev.partial.singleDown !== undefined) {
+              live.singleDown = ev.partial.singleDown;
+              kpiChanged = true;
+            }
+            if (ev.partial.down !== undefined) {
+              live.down = ev.partial.down;
+              kpiChanged = true;
+            }
+            if (ev.partial.dlLoadedDelta !== undefined) {
+              live.dlLoadedDelta = ev.partial.dlLoadedDelta;
+              live.dlLoadedCount = ev.partial.dlLoadedCount;
+              kpiChanged = true;
+            }
+          }
+          if (ev.stage === 'up' && ev.liveMbps > 0) {
+            live.upLive = ev.liveMbps;
+            kpiChanged = true;
+          }
+
           const patch = {
             progressPct: ev.pct,
             statusText: '[' + room + '] ' + ev.label,
+            checkItems: buildLiveCheckItems(ev.stage, live),
           };
+          if (kpiChanged) {
+            const nextKpi = createIdleKpi();
+            if (live.singleDown !== undefined) {
+              nextKpi.singleVal = String(live.singleDown);
+              nextKpi.singleUnit = 'M';
+              nextKpi.singleSub = live.down > 0 ? '占 ' + Math.min(100, Math.round((live.singleDown / live.down) * 100)) + '%' : '已完成';
+              nextKpi.singleReady = true;
+            }
+            if (live.upLive !== undefined) {
+              nextKpi.upVal = String(live.upLive);
+              nextKpi.upUnit = 'M';
+              nextKpi.upSub = '压测中';
+              nextKpi.upReady = true;
+            }
+            if (live.idleAvg !== undefined) {
+              nextKpi.pingVal = String(live.idleAvg);
+              nextKpi.pingUnit = 'ms';
+              nextKpi.pingSub = '丢包 ' + (live.lossPct || 0) + '%';
+              nextKpi.pingReady = true;
+            }
+            if (live.dlLoadedCount > 0) {
+              nextKpi.loadVal = '+' + live.dlLoadedDelta;
+              nextKpi.loadUnit = 'ms';
+              nextKpi.loadSub = '下载负载';
+              nextKpi.loadReady = true;
+            }
+            patch.kpi = nextKpi;
+          }
           if (ev.stage !== 'ping') {
             patch.gaugeText = Number(ev.liveMbps || 0).toFixed(1);
             patch.waveCaption =
@@ -420,6 +534,24 @@ Page({
       wifi24Banner: wifi24Banner,
       history: nextHistory,
       historySummary: computeHistorySummary(nextHistory),
+      kpi: {
+        singleVal: String(m.singleDown),
+        singleUnit: 'M',
+        singleSub: '占 ' + m.singleRatio + '%',
+        singleReady: true,
+        upVal: String(m.up),
+        upUnit: 'M',
+        upSub: '+' + m.ulLoadedDelta + 'ms',
+        upReady: true,
+        pingVal: String(m.idleAvg),
+        pingUnit: 'ms',
+        pingSub: '丢包 ' + m.lossPct + '%',
+        pingReady: true,
+        loadVal: m.loadedTimedOut ? '超时' : '+' + m.worstLoadDelta,
+        loadUnit: m.loadedTimedOut ? '' : 'ms',
+        loadSub: grade.letter + ' 级',
+        loadReady: true,
+      },
       vm: {
         metrics: m,
         grade: grade,
@@ -472,8 +604,7 @@ Page({
   },
 
   renderWaveOnCanvas(canvas, cssW, cssH) {
-    const pts = this._timeline;
-    if (!pts || pts.length < 2) return;
+    const pts = this._timeline || [];
     let dpr = 2;
     try {
       const winInfo = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
@@ -486,6 +617,30 @@ Page({
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, cssW, cssH);
 
+    // Oscilloscope grid (always drawn so idle state looks like a live instrument)
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
+    const gridRows = [0.25, 0.5, 0.75];
+    for (let g = 0; g < gridRows.length; g++) {
+      ctx.beginPath();
+      ctx.moveTo(0, cssH * gridRows[g]);
+      ctx.lineTo(cssW, cssH * gridRows[g]);
+      ctx.stroke();
+    }
+
+    if (pts.length < 2) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(41,151,255,0.28)';
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(8, cssH * 0.68);
+      ctx.lineTo(cssW - 8, cssH * 0.68);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
     let dlMax = 10;
     let ulMax = 10;
     for (let i = 0; i < pts.length; i++) {
@@ -497,14 +652,6 @@ Page({
     }
     dlMax *= 1.15;
     ulMax *= 1.15;
-
-    // Subtle baseline grid
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, cssH * 0.5);
-    ctx.lineTo(cssW, cssH * 0.5);
-    ctx.stroke();
 
     const padX = 6;
     const padY = 10;
