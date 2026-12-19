@@ -169,13 +169,16 @@
         </view>
       </view>
 
-      <!-- AI Handoff inside Verdict Card (Split: Chat AI for everyone + dedicated Agent button) -->
+      <!-- AI Handoff inside Verdict Card (Side-by-side equal peers: Chat AI | AI Agent) -->
       <view class="ai-handoff-wrap">
-        <button class="btn-ai-copy" bindtap="onCopyChatReport">复制报告，问 AI 怎么修</button>
+        <text class="ai-kicker">复制测速数据，交给 AI 排查</text>
+        <view class="ai-pair-row">
+          <button class="btn-ai-chat" bindtap="onCopyChatReport">复制给对话 AI</button>
+          <button class="btn-ai-agent" bindtap="onCopyAgentReport">AI Agent 排查指令</button>
+        </view>
         <view class="tool-sub-row">
-          <button class="btn-tool-ghost" bindtap="onCopyAgentReport">Agent 排查指令</button>
           <button class="btn-tool-ghost" loading="{{posterBusy}}" bindtap="onSavePoster">保存结果图</button>
-          <button class="btn-tool-ghost" data-tab="router" bindtap="onSwitchTab">路由器指南</button>
+          <button class="btn-tool-ghost" data-tab="router" bindtap="onSwitchTab">路由器调优指南</button>
         </view>
       </view>
 
