@@ -78,7 +78,18 @@ test('parseWifiFrequency distinguishes 2.4GHz, 5GHz, and 6GHz cleanly', () => {
 
 test('endpoints & router guide have valid HTTPS URLs and zero external URLs in copied report', () => {
   assert.ok(endpoints.LEGAL_DOMAINS.request.length >= 2);
-  assert.ok(endpoints.LEGAL_DOMAINS.downloadFile.length >= 2);
+  assert.ok(endpoints.LEGAL_DOMAINS.downloadFile.length >= 3);
+  assert.equal(endpoints.DL_POOL.length, 8);
+  for (const item of endpoints.DL_POOL) {
+    assert.ok(item.url.startsWith('https://'));
+    assert.ok(item.size >= 15 * 1024 * 1024, 'DL_POOL must only contain large files (>=15MB) for gigabit saturation');
+    assert.ok(!item.url.includes('10000000-0000'), 'DL_POOL must never contain placeholder URLs');
+    const origin = new URL(item.url).origin;
+    assert.ok(
+      endpoints.LEGAL_DOMAINS.downloadFile.includes(origin),
+      'Every DL_POOL origin must be listed in LEGAL_DOMAINS.downloadFile: ' + origin
+    );
+  }
   assert.equal(guide.ROUTER_BRANDS.length, 6);
 
   const m = makeMetrics({ room: '卧室', down: 55, up: 18 });

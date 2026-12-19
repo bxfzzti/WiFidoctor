@@ -1,7 +1,7 @@
-// Native WeChat Mini Program multi-stage speedtest & Wi-Fi hardware inspector.
+// Native WeChat Mini Program gigabit-capable multi-stage speedtest & Wi-Fi inspector.
 // Pure ES2018 CommonJS (zero ?? / ?.), throttled callbacks for lean setData.
 
-const { PING_URLS, DL_URLS, UP_URL } = require('./endpoints.js');
+const { PING_URLS, DL_POOL, DL_SOURCES, UP_URL } = require('./endpoints.js');
 
 const TCP_OVERHEAD_FACTOR = 1.06;
 
@@ -9,6 +9,16 @@ function sleep(ms) {
   return new Promise(function (resolve) {
     setTimeout(resolve, ms);
   });
+}
+
+function safeUnlink(filePath) {
+  if (!filePath || typeof wx === 'undefined' || !wx.getFileSystemManager) return;
+  try {
+    wx.getFileSystemManager().unlink({
+      filePath: filePath,
+      fail: function () {},
+    });
+  } catch (e) {}
 }
 
 function calcStats(arr) {
@@ -163,7 +173,7 @@ async function runIdlePing(count, state, onProgress) {
     if (ms !== null) samples.push(ms);
     else lost += 1;
     if (onProgress) onProgress(i + 1, count);
-    if (i + 1 < count && !state.aborted) await sleep(65);
+    if (i + 1 < count && !state.aborted) await sleep(55);
   }
   const total = samples.length + lost;
   const lossPct = total > 0 ? Math.round((lost / total) * 100) : 100;
@@ -175,53 +185,150 @@ async function runIdlePing(count, state, onProgress) {
   };
 }
 
-function runDownloadPhase(opts, state) {
+// Seamless Single -> Multi 8-stream HTTP/1.1 download engine:
+// 1. Anchors sampling strictly on TTFB (first byte received), never penalizing DNS/TLS.
+// 2. Keeps the warm single-stream TCP flow alive straight into 8-stream multi-download.
+// 3. Uses enableHttp2: false to guarantee 8 independent TCP connections (no iOS H2 coalescing).
+// 4. Recovers tail bytes & unlinks temp files on early completion so 1000 Mbps never stalls.
+function runSeamlessDownload(opts, state) {
   return new Promise(function (resolve) {
-    const concurrency = opts.concurrency || 3;
-    const durationMs = opts.durationMs || 3800;
-    const warmupMs = opts.warmupMs || 500;
-    const phaseName = opts.phase || 'multi';
+    const singleTargetMs = opts.singleTargetMs || 1500;
+    const singleWarmupMs = opts.singleWarmupMs || 350;
+    const singleMaxWaitMs = opts.singleMaxWaitMs || 2400;
+    const multiDurMs = opts.multiDurMs || 3600;
+    const multiWarmupMs = opts.multiWarmupMs || 600;
     const pingUrl = opts.pingUrl || PING_URLS[0];
-    const startAt = Date.now();
+    const pool = DL_POOL;
 
+    const startAt = Date.now();
     let running = true;
-    let totalBytes = 0;
-    let warmupBytes = 0;
-    let warmupCaptured = false;
-    let warmupTime = startAt + warmupMs;
+    let phase = 'single';
+
+    let allBytes = 0;
+    let firstByteAt = 0;
+    let singleWarmupAt = 0;
+    let singleEndAt = 0;
+    let singleCountedBytes = 0;
+    let singleDown = 0;
+
+    let multiStartAt = 0;
+    let multiWarmupAt = 0;
+    let multiLastByteAt = 0;
+    let multiCountedBytes = 0;
+
+    let domainError = '';
     const workerLastBytes = {};
     const activeTasks = [];
     const loadedPings = [];
     const timeline = [];
+    const sliding = [];
     let lastEmitAt = 0;
+    let multiTimer = null;
+    let endTimer = null;
+    let pingTimer = null;
+    let tickTimer = null;
 
     function abortAll() {
       running = false;
+      if (multiTimer) clearTimeout(multiTimer);
+      if (endTimer) clearTimeout(endTimer);
+      if (pingTimer) clearInterval(pingTimer);
+      if (tickTimer) clearInterval(tickTimer);
       for (let i = 0; i < activeTasks.length; i++) {
         try {
-          activeTasks[i].abort();
+          if (activeTasks[i] && activeTasks[i].abort) activeTasks[i].abort();
         } catch (e) {}
       }
     }
 
-    function launchWorker(idx) {
+    function recordDelta(delta, now) {
+      if (!running || state.aborted || delta <= 0) return;
+      allBytes += delta;
+      if (!firstByteAt) {
+        firstByteAt = now;
+        // Anchor single-stream duration from TTFB so DNS/TLS handshake never eats the window
+        if (phase === 'single' && multiTimer) {
+          clearTimeout(multiTimer);
+          multiTimer = setTimeout(launchMultiPhase, Math.max(400, singleTargetMs));
+          state.timers.push(multiTimer);
+        }
+      }
+      if (phase === 'single') {
+        if (now - firstByteAt >= singleWarmupMs) {
+          if (!singleWarmupAt) {
+            singleWarmupAt = now;
+          } else {
+            singleCountedBytes += delta;
+            singleEndAt = now;
+          }
+        }
+      } else if (multiStartAt && now - multiStartAt >= multiWarmupMs) {
+        if (!multiWarmupAt) {
+          multiWarmupAt = now;
+        } else {
+          multiCountedBytes += delta;
+          multiLastByteAt = now;
+        }
+      }
+    }
+
+    function finalizeSingle(now) {
+      if (phase !== 'single') return;
+      phase = 'multi';
+      multiStartAt = now;
+      if (singleCountedBytes > 0 && singleEndAt > singleWarmupAt) {
+        const sec1 = Math.max(0.25, (singleEndAt - singleWarmupAt) / 1000);
+        singleDown = +((singleCountedBytes * 8 * TCP_OVERHEAD_FACTOR) / (sec1 * 1e6)).toFixed(1);
+      } else if (allBytes > 0 && firstByteAt) {
+        const secFallback = Math.max(0.35, (now - firstByteAt) / 1000);
+        singleDown = +((allBytes * 8 * TCP_OVERHEAD_FACTOR) / (secFallback * 1e6)).toFixed(1);
+      }
+    }
+
+    function spawnWorker(slotIdx, fallbackFlag) {
       if (!running || state.aborted) return;
-      const baseUrl = DL_URLS[idx % DL_URLS.length];
+      const spec = fallbackFlag ? DL_SOURCES.alipay : pool[slotIdx % pool.length];
+      const baseUrl = spec.url;
       const sep = baseUrl.indexOf('?') !== -1 ? '&' : '?';
-      const url = baseUrl + sep + 'r=' + Date.now() + '_' + idx + '_' + Math.floor(Math.random() * 1e5);
-      const taskKey = idx + '_' + Date.now() + '_' + Math.random();
+      const url = baseUrl + sep + 'r=' + Date.now() + '_' + slotIdx + '_' + Math.floor(Math.random() * 1e5);
+      const taskKey = slotIdx + '_' + Date.now() + '_' + Math.random();
       workerLastBytes[taskKey] = 0;
 
       const task = wx.downloadFile({
         url: url,
-        timeout: durationMs + 2500,
-        success: function () {
-          if (running && !state.aborted) launchWorker(idx);
+        timeout: singleMaxWaitMs + multiDurMs + 3000,
+        enableHttp2: false,
+        success: function (res) {
+          const tempPath = res && res.tempFilePath ? res.tempFilePath : '';
+          const status = res && res.statusCode ? res.statusCode : 0;
+          if (status >= 200 && status < 400) {
+            // Recover tail bytes if file finished between onProgressUpdate ticks
+            const prev = workerLastBytes[taskKey] || 0;
+            if (spec.size && spec.size > prev) {
+              recordDelta(spec.size - prev, Date.now());
+              workerLastBytes[taskKey] = spec.size;
+            }
+            safeUnlink(tempPath);
+            if (running && !state.aborted) spawnWorker(slotIdx, fallbackFlag);
+          } else {
+            safeUnlink(tempPath);
+            if (running && !state.aborted && !fallbackFlag) {
+              spawnWorker(slotIdx, true);
+            }
+          }
         },
-        fail: function () {
-          // Aborted or timed out cleanly
+        fail: function (err) {
+          const msg = err && err.errMsg ? String(err.errMsg) : '';
+          if (running && !state.aborted && /domain/i.test(msg)) {
+            domainError = msg;
+          } else if (running && !state.aborted && !fallbackFlag && !/abort/i.test(msg)) {
+            setTimeout(function () {
+              spawnWorker(slotIdx, true);
+            }, 120);
+          }
         },
       });
+
       activeTasks.push(task);
       state.tasks.push(task);
 
@@ -231,71 +338,101 @@ function runDownloadPhase(opts, state) {
           const cur = prog && prog.totalBytesWritten ? prog.totalBytesWritten : 0;
           const prev = workerLastBytes[taskKey] || 0;
           if (cur > prev) {
-            totalBytes += cur - prev;
+            recordDelta(cur - prev, Date.now());
             workerLastBytes[taskKey] = cur;
           }
         });
       }
     }
 
-    for (let i = 0; i < concurrency; i++) launchWorker(i);
+    function finishDownload() {
+      if (!running) return;
+      const now = Date.now();
+      finalizeSingle(now);
+      abortAll();
 
-    let pingTimer = null;
-    if (opts.measureLoadedPing) {
+      let finalBytes = multiCountedBytes;
+      let startT = multiWarmupAt || (multiStartAt ? multiStartAt + multiWarmupMs : startAt);
+      let endT = multiLastByteAt > startT ? multiLastByteAt : now;
+
+      if (finalBytes <= 0 && allBytes > 0) {
+        finalBytes = allBytes;
+        startT = firstByteAt || startAt;
+        endT = now;
+      }
+
+      const sec = Math.max(0.35, (endT - startT) / 1000);
+      const multiMbps = finalBytes > 0 ? +((finalBytes * 8 * TCP_OVERHEAD_FACTOR) / (sec * 1e6)).toFixed(1) : 0;
+      resolve({
+        mbps: Math.max(multiMbps, singleDown),
+        singleDown: singleDown,
+        totalMB: +(allBytes / 1e6).toFixed(1),
+        domainError: domainError,
+        loaded: calcStats(loadedPings),
+        loadedCount: loadedPings.length,
+        timeline: timeline,
+      });
+    }
+
+    function launchMultiPhase() {
+      if (!running || state.aborted || phase !== 'single') return;
+      const now = Date.now();
+      finalizeSingle(now);
+      if (opts.onPhaseChange) {
+        opts.onPhaseChange('multi', singleDown, timeline);
+      }
+      // Keep warm worker 0 flowing and launch workers 1..7 (8 concurrent HTTP/1.1 streams total)
+      for (let i = 1; i < pool.length; i++) {
+        spawnWorker(i, false);
+      }
       pingTimer = setInterval(function () {
         if (!running || state.aborted) return;
         probePingOnce(pingUrl, 1600, state.tasks).then(function (ms) {
           if (running && !state.aborted && ms !== null) loadedPings.push(ms);
         });
-      }, 360);
+      }, 340);
+      endTimer = setTimeout(finishDownload, multiDurMs);
+      state.timers.push(pingTimer, endTimer);
     }
 
-    const tickTimer = setInterval(function () {
+    // Start single-stream leader (slot 0)
+    spawnWorker(0, false);
+    multiTimer = setTimeout(launchMultiPhase, singleMaxWaitMs);
+    state.timers.push(multiTimer);
+
+    const estTotalMs = singleTargetMs + multiDurMs + 300;
+    tickTimer = setInterval(function () {
       if (!running || state.aborted) return;
       const now = Date.now();
-      const elapsed = now - startAt;
-      if (!warmupCaptured && elapsed >= warmupMs) {
-        warmupCaptured = true;
-        warmupBytes = totalBytes;
-        warmupTime = now;
+      sliding.push({ t: now, bytes: allBytes });
+      while (sliding.length > 2 && now - sliding[0].t > 950) sliding.shift();
+      let liveMbps = 0;
+      if (sliding.length >= 2) {
+        const spanSec = Math.max(0.22, (now - sliding[0].t) / 1000);
+        liveMbps = +(((allBytes - sliding[0].bytes) * 8 * TCP_OVERHEAD_FACTOR) / (spanSec * 1e6)).toFixed(1);
       }
-      const measBytes = warmupCaptured ? Math.max(0, totalBytes - warmupBytes) : totalBytes;
-      const measSec = Math.max(0.25, (now - (warmupCaptured ? warmupTime : startAt)) / 1000);
-      const mbps = +((measBytes * 8 * TCP_OVERHEAD_FACTOR) / (measSec * 1e6)).toFixed(1);
-      timeline.push({ phase: phaseName, v: mbps });
-      if (opts.onTick && now - lastEmitAt >= 160) {
+      timeline.push({ phase: phase, v: liveMbps });
+      if (opts.onTick && now - lastEmitAt >= 150) {
         lastEmitAt = now;
-        opts.onTick(mbps, Math.min(1, elapsed / durationMs), timeline);
+        const frac = Math.min(1, (now - startAt) / estTotalMs);
+        opts.onTick(phase, liveMbps, frac, timeline);
       }
-    }, 150);
-
-    const stopTimer = setTimeout(function () {
-      clearInterval(tickTimer);
-      if (pingTimer) clearInterval(pingTimer);
-      abortAll();
-      const now = Date.now();
-      const measBytes = warmupCaptured ? Math.max(0, totalBytes - warmupBytes) : totalBytes;
-      const measSec = Math.max(0.4, (now - (warmupCaptured ? warmupTime : startAt)) / 1000);
-      const finalMbps = +((measBytes * 8 * TCP_OVERHEAD_FACTOR) / (measSec * 1e6)).toFixed(1);
-      resolve({
-        mbps: finalMbps,
-        loaded: calcStats(loadedPings),
-        loadedCount: loadedPings.length,
-        timeline: timeline,
-      });
-    }, durationMs);
-
-    state.timers.push(tickTimer, stopTimer);
-    if (pingTimer) state.timers.push(pingTimer);
+    }, 140);
+    state.timers.push(tickTimer);
   });
 }
 
 let cachedUpBuf = null;
 function getUploadBuffer() {
   if (!cachedUpBuf) {
+    // 256 KB incompressible high-entropy payload (xorshift32 avoids transparent compression)
     const arr = new Uint8Array(256 * 1024);
+    let x = 2463534242;
     for (let i = 0; i < arr.length; i++) {
-      arr[i] = (i * 131 + 17) & 255;
+      x ^= x << 13;
+      x ^= x >>> 17;
+      x ^= x << 5;
+      arr[i] = x & 255;
     }
     cachedUpBuf = arr.buffer;
   }
@@ -304,8 +441,9 @@ function getUploadBuffer() {
 
 function runUploadPhase(opts, state) {
   return new Promise(function (resolve) {
-    const concurrency = opts.concurrency || 3;
+    const concurrency = opts.concurrency || 4;
     const durationMs = opts.durationMs || 3200;
+    const warmupMs = opts.warmupMs || 350;
     const pingUrl = opts.pingUrl || PING_URLS[0];
     const startAt = Date.now();
     const payload = getUploadBuffer();
@@ -313,8 +451,12 @@ function runUploadPhase(opts, state) {
 
     let running = true;
     let ackBytes = 0;
+    let countedAckBytes = 0;
+    let warmupAt = 0;
+    let lastAckAt = 0;
     const loadedPings = [];
     const timeline = [];
+    const sliding = [];
     let lastEmitAt = 0;
 
     function fireUpload(idx) {
@@ -324,11 +466,21 @@ function runUploadPhase(opts, state) {
         url: url,
         method: 'POST',
         data: payload,
-        header: { 'Content-Type': 'application/octet-stream' },
+        header: { 'Content-Type': 'text/plain' },
+        enableHttp2: false,
         timeout: durationMs + 1500,
         success: function (res) {
           if (running && !state.aborted && res && res.statusCode >= 200 && res.statusCode < 400) {
+            const now = Date.now();
             ackBytes += chunkBytes;
+            if (now - startAt >= warmupMs) {
+              if (!warmupAt) {
+                warmupAt = now;
+              } else {
+                countedAckBytes += chunkBytes;
+                lastAckAt = now;
+              }
+            }
           }
           if (running && !state.aborted) fireUpload(idx);
         },
@@ -336,7 +488,7 @@ function runUploadPhase(opts, state) {
           if (running && !state.aborted) {
             setTimeout(function () {
               fireUpload(idx);
-            }, 120);
+            }, 100);
           }
         },
       });
@@ -350,26 +502,38 @@ function runUploadPhase(opts, state) {
       probePingOnce(pingUrl, 1600, state.tasks).then(function (ms) {
         if (running && !state.aborted && ms !== null) loadedPings.push(ms);
       });
-    }, 360);
+    }, 340);
 
     const tickTimer = setInterval(function () {
       if (!running || state.aborted) return;
       const now = Date.now();
-      const elapsedSec = Math.max(0.3, (now - startAt) / 1000);
-      const mbps = +((ackBytes * 8 * TCP_OVERHEAD_FACTOR) / (elapsedSec * 1e6)).toFixed(1);
+      sliding.push({ t: now, bytes: ackBytes });
+      while (sliding.length > 2 && now - sliding[0].t > 950) sliding.shift();
+      let mbps = 0;
+      if (sliding.length >= 2) {
+        const spanSec = Math.max(0.25, (now - sliding[0].t) / 1000);
+        mbps = +(((ackBytes - sliding[0].bytes) * 8 * TCP_OVERHEAD_FACTOR) / (spanSec * 1e6)).toFixed(1);
+      }
       timeline.push({ phase: 'up', v: mbps });
-      if (opts.onTick && now - lastEmitAt >= 160) {
+      if (opts.onTick && now - lastEmitAt >= 150) {
         lastEmitAt = now;
         opts.onTick(mbps, Math.min(1, (now - startAt) / durationMs), timeline);
       }
-    }, 160);
+    }, 150);
 
     const stopTimer = setTimeout(function () {
       running = false;
       clearInterval(tickTimer);
       clearInterval(pingTimer);
-      const elapsedSec = Math.max(0.4, (Date.now() - startAt) / 1000);
-      const finalMbps = +((ackBytes * 8 * TCP_OVERHEAD_FACTOR) / (elapsedSec * 1e6)).toFixed(1);
+      const now = Date.now();
+      let finalMbps = 0;
+      if (countedAckBytes > 0 && lastAckAt > warmupAt) {
+        const sec = Math.max(0.35, (lastAckAt - warmupAt) / 1000);
+        finalMbps = +((countedAckBytes * 8 * TCP_OVERHEAD_FACTOR) / (sec * 1e6)).toFixed(1);
+      } else if (ackBytes > 0) {
+        const sec = Math.max(0.4, (now - startAt) / 1000);
+        finalMbps = +((ackBytes * 8 * TCP_OVERHEAD_FACTOR) / (sec * 1e6)).toFixed(1);
+      }
       resolve({
         mbps: finalMbps,
         loaded: calcStats(loadedPings),
@@ -411,8 +575,8 @@ function createSpeedRunner() {
 
     const cfg =
       mode === 'precise'
-        ? { pingCount: 10, singleMs: 2800, multiMs: 5200, upMs: 4200 }
-        : { pingCount: 6, singleMs: 1800, multiMs: 3200, upMs: 2600 };
+        ? { pingCount: 10, singleTargetMs: 2400, singleMaxWaitMs: 3200, multiDurMs: 5200, upMs: 4600 }
+        : { pingCount: 6, singleTargetMs: 1400, singleMaxWaitMs: 2200, multiDurMs: 3400, upMs: 3000 };
 
     const allTimeline = [];
 
@@ -455,21 +619,35 @@ function createSpeedRunner() {
       };
     }
 
-    onUpdate({ stage: 'single', pct: 24, liveMbps: 0, label: '第 2/4 步：测量单线程下载（检测微丢包）...', timeline: allTimeline });
-    const singleRes = await runDownloadPhase(
+    onUpdate({ stage: 'single', pct: 24, liveMbps: 0, label: '第 2/4 步：单流预热测速（锚定首字节）...', timeline: allTimeline });
+    const dlRes = await runSeamlessDownload(
       {
-        phase: 'single',
-        concurrency: 1,
-        durationMs: cfg.singleMs,
-        warmupMs: 350,
+        singleTargetMs: cfg.singleTargetMs,
+        singleWarmupMs: 350,
+        singleMaxWaitMs: cfg.singleMaxWaitMs,
+        multiDurMs: cfg.multiDurMs,
+        multiWarmupMs: 600,
         pingUrl: pingRes.activeUrl,
-        measureLoadedPing: false,
-        onTick: function (mbps, frac, seg) {
+        onPhaseChange: function (nextPhase, singleMbps, seg) {
+          if (nextPhase === 'multi') {
+            onUpdate({
+              stage: 'multi',
+              pct: 44,
+              liveMbps: singleMbps,
+              label: '第 3/4 步：8 路并发拉满千兆下行与负载延迟...',
+              timeline: allTimeline.concat(seg),
+            });
+          }
+        },
+        onTick: function (curPhase, mbps, frac, seg) {
           onUpdate({
-            stage: 'single',
-            pct: 24 + Math.round(frac * 18),
+            stage: curPhase,
+            pct: 24 + Math.round(frac * 48),
             liveMbps: mbps,
-            label: '第 2/4 步：单线程下载 ' + mbps + ' Mbps...',
+            label:
+              curPhase === 'single'
+                ? '第 2/4 步：单线程下载 ' + mbps + ' Mbps...'
+                : '第 3/4 步：8 路并发下载 ' + mbps + ' Mbps...',
             timeline: allTimeline.concat(seg),
           });
         },
@@ -477,37 +655,14 @@ function createSpeedRunner() {
       state
     );
     if (state.aborted) return { aborted: true };
-    for (let i = 0; i < singleRes.timeline.length; i++) allTimeline.push(singleRes.timeline[i]);
+    for (let i = 0; i < dlRes.timeline.length; i++) allTimeline.push(dlRes.timeline[i]);
 
-    onUpdate({ stage: 'multi', pct: 44, liveMbps: singleRes.mbps, label: '第 3/4 步：多线并发下载与下载负载延迟...', timeline: allTimeline });
-    const multiRes = await runDownloadPhase(
-      {
-        phase: 'multi',
-        concurrency: 4,
-        durationMs: cfg.multiMs,
-        warmupMs: 500,
-        pingUrl: pingRes.activeUrl,
-        measureLoadedPing: true,
-        onTick: function (mbps, frac, seg) {
-          onUpdate({
-            stage: 'multi',
-            pct: 44 + Math.round(frac * 28),
-            liveMbps: mbps,
-            label: '第 3/4 步：多线并发下载 ' + mbps + ' Mbps...',
-            timeline: allTimeline.concat(seg),
-          });
-        },
-      },
-      state
-    );
-    if (state.aborted) return { aborted: true };
-    for (let i = 0; i < multiRes.timeline.length; i++) allTimeline.push(multiRes.timeline[i]);
-
-    onUpdate({ stage: 'up', pct: 74, liveMbps: 0, label: '第 4/4 步：测量上传带宽与上行 Bufferbloat...', timeline: allTimeline });
+    onUpdate({ stage: 'up', pct: 74, liveMbps: 0, label: '第 4/4 步：4 路长连接测量上传与上行 Bufferbloat...', timeline: allTimeline });
     const upRes = await runUploadPhase(
       {
-        concurrency: 3,
+        concurrency: 4,
         durationMs: cfg.upMs,
+        warmupMs: 350,
         pingUrl: pingRes.activeUrl,
         onTick: function (mbps, frac, seg) {
           onUpdate({
@@ -524,18 +679,20 @@ function createSpeedRunner() {
     if (state.aborted) return { aborted: true };
     for (let i = 0; i < upRes.timeline.length; i++) allTimeline.push(upRes.timeline[i]);
 
-    const down = Math.max(multiRes.mbps, singleRes.mbps);
-    const singleDown = singleRes.mbps;
+    const down = dlRes.mbps;
+    const singleDown = dlRes.singleDown;
     const singleRatio = down > 0 ? Math.min(100, Math.round((singleDown / down) * 100)) : 0;
-    const dlLoadedDelta = multiRes.loadedCount > 0 ? +Math.max(0, multiRes.loaded.avg - pingRes.stats.avg).toFixed(1) : 0;
+    const dlLoadedDelta = dlRes.loadedCount > 0 ? +Math.max(0, dlRes.loaded.avg - pingRes.stats.avg).toFixed(1) : 0;
     const ulLoadedDelta = upRes.loadedCount > 0 ? +Math.max(0, upRes.loaded.avg - pingRes.stats.avg).toFixed(1) : 0;
-    const loadedTimedOut = multiRes.loadedCount === 0 && upRes.loadedCount === 0;
+    const loadedTimedOut = dlRes.loadedCount === 0 && upRes.loadedCount === 0;
     const worstLoadDelta = loadedTimedOut ? 0 : +Math.max(dlLoadedDelta, ulLoadedDelta).toFixed(1);
-    const loadedAvg = multiRes.loadedCount > 0 ? multiRes.loaded.avg : upRes.loaded.avg;
-    const loadedMax = Math.max(multiRes.loaded.max || 0, upRes.loaded.max || 0);
+    const loadedAvg = dlRes.loadedCount > 0 ? dlRes.loaded.avg : upRes.loaded.avg;
+    const loadedMax = Math.max(dlRes.loaded.max || 0, upRes.loaded.max || 0);
 
     return {
       aborted: false,
+      domainError: dlRes.domainError || '',
+      totalMB: dlRes.totalMB || 0,
       timeline: allTimeline,
       metrics: {
         room: room,
@@ -552,7 +709,7 @@ function createSpeedRunner() {
         worstLoadDelta: worstLoadDelta,
         loadedDelta: dlLoadedDelta,
         loadedTimedOut: loadedTimedOut,
-        dlLoadedCount: multiRes.loadedCount,
+        dlLoadedCount: dlRes.loadedCount,
         ulLoadedCount: upRes.loadedCount,
         lossPct: pingRes.lossPct,
       },

@@ -322,6 +322,17 @@ Page({
         if (!res || res.aborted) return;
         self._timeline = res.timeline || [];
         self._lastMetrics = res.metrics;
+        self._lastMeta = {
+          totalMB: res.totalMB || 0,
+          domainError: res.domainError || '',
+        };
+        if (res.domainError && res.metrics.down <= 0) {
+          wx.showToast({
+            title: '请确认微信后台已保存 downloadFile 合法域名',
+            icon: 'none',
+            duration: 3000,
+          });
+        }
         self.applyMetricsToView(res.metrics, true);
         self.scheduleWaveDraw(0);
       })
@@ -353,10 +364,18 @@ Page({
           '），物理上限通常仅 40–70 Mbps。建议关闭路由器「双频合一」并手动切到 5G 频段。'
         : '';
 
+    const totalMB = this._lastMeta && this._lastMeta.totalMB ? this._lastMeta.totalMB : 0;
     const statusText =
       m.down <= 0 && m.lossPct >= 50
         ? '[' + m.room + '] 探针全部超时，疑似断网或合法域名未配置'
-        : '[' + m.room + '] 测速完成（下载 ' + m.down + 'M · 单流 ' + m.singleDown + 'M · 上传 ' + m.up + 'M）';
+        : '[' +
+          m.room +
+          '] 8 路测速完成：下载 ' +
+          m.down +
+          'M · 上传 ' +
+          m.up +
+          'M' +
+          (totalMB > 0 ? '（实传 ' + totalMB + ' MB）' : '');
 
     let nextHistory = this.data.history;
     if (saveHistory && m.down > 0) {

@@ -18,10 +18,9 @@
      - `https://s4.zstatic.net`
      - `https://mbd.baidu.com`
    - **`downloadFile` 合法域名**：
-     - `https://lf3-cdn-tos.bytegoofy.com`
      - `https://gw.alipayobjects.com`
-     - `https://img.pddpic.com`
      - `https://cdn.npmmirror.com`
+     - `https://lf3-cdn-tos.bytegoofy.com`
 4. **用户隐私保护指引**：
    - 入口：`设置 → 服务内容声明 → 用户隐私保护指引`。
    - 如实勾选以下 3 项（均仅在用户主动点击按钮时触发）：
