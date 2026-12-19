@@ -440,6 +440,35 @@ describe("WiFidoctor Speedtest Worker routes", () => {
     expect(await about.text()).toContain("bxfzzti");
   });
 
+  it("stays on short alias hostnames without redirect while emitting canonical Link header", async () => {
+    for (const host of [
+      "wifi.dayai.vip",
+      "net.dayai.vip",
+      "speed.dayai.vip",
+      "ping.dayai.vip",
+      "clash.dayai.vip",
+      "test.dayai.vip",
+    ]) {
+      const res = await handleRequest(new Request(`https://${host}/`));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Link")).toBe('<https://speedtest.dayai.vip/>; rel="canonical"');
+      const html = await res.text();
+      expect(html).toContain('<link rel="canonical" href="https://speedtest.dayai.vip/"');
+    }
+
+    const canonRes = await handleRequest(new Request("https://speedtest.dayai.vip/"));
+    expect(canonRes.status).toBe(200);
+    expect(canonRes.headers.get("Link")).toBeNull();
+
+    const aliasPrivacy = await handleRequest(new Request("https://wifi.dayai.vip/privacy"));
+    expect(aliasPrivacy.status).toBe(200);
+    expect(aliasPrivacy.headers.get("Link")).toBe('<https://speedtest.dayai.vip/privacy>; rel="canonical"');
+
+    const aliasAds = await handleRequest(new Request("https://wifi.dayai.vip/ads.txt"));
+    expect(aliasAds.status).toBe(200);
+    expect(await aliasAds.text()).toBe("google.com, pub-1083831011008855, DIRECT, f08c47fec0942fa0\n");
+  });
+
   it("returns 404 for unknown routes", async () => {
     const res = await handleRequest(new Request("https://speedtest.dayai.vip/nope"));
     expect(res.status).toBe(404);

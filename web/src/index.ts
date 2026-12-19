@@ -1,7 +1,9 @@
 import { APPLE_TOUCH_ICON_PNG_BASE64 } from "./iconPng.ts";
 import { OG_JPG_BASE64 } from "./ogJpg.ts";
-import { ABOUT_HTML, buildAdsTxt, getAdsenseMetaTag, PRIVACY_HTML } from "./pages.ts";
+import { ABOUT_HTML, ADSENSE_PUB_ID, buildAdsTxt, getAdsenseMetaTag, PRIVACY_HTML } from "./pages.ts";
 import { SPEEDTEST_HTML } from "./ui.ts";
+
+const CANONICAL_HOST = "speedtest.dayai.vip";
 
 const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
   <defs>
@@ -87,7 +89,12 @@ export function computeEtag(content: string): string {
   return `W/"wfd-${(h1 >>> 0).toString(16)}${(h2 >>> 0).toString(16)}"`;
 }
 
-const BUILD_VERSION_KEY = computeEtag(SPEEDTEST_HTML).replace(/[^a-zA-Z0-9-]/g, "");
+const BUILD_VERSION_KEY = computeEtag(`${SPEEDTEST_HTML}|${ADSENSE_PUB_ID}`).replace(/[^a-zA-Z0-9-]/g, "");
+
+function canonicalLinkHeader(url: URL, canonicalPath: string): Record<string, string> {
+  if (url.hostname === CANONICAL_HOST) return {};
+  return { Link: `<https://${CANONICAL_HOST}${canonicalPath}>; rel="canonical"` };
+}
 
 function getCachedEtag(key: string, content: string): string {
   let tag = etagMemo.get(key);
@@ -218,6 +225,7 @@ export async function handleRequest(request: Request): Promise<Response> {
       {
         Vary: "Accept-Encoding",
         "Content-Security-Policy": HTML_CSP,
+        ...canonicalLinkHeader(url, "/"),
       },
     );
   }
@@ -232,6 +240,7 @@ export async function handleRequest(request: Request): Promise<Response> {
       {
         Vary: "Accept-Encoding",
         "Content-Security-Policy": HTML_CSP,
+        ...canonicalLinkHeader(url, "/privacy"),
       },
     );
   }
@@ -246,6 +255,7 @@ export async function handleRequest(request: Request): Promise<Response> {
       {
         Vary: "Accept-Encoding",
         "Content-Security-Policy": HTML_CSP,
+        ...canonicalLinkHeader(url, "/about"),
       },
     );
   }

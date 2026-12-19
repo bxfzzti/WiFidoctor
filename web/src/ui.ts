@@ -2882,7 +2882,8 @@ export const SPEEDTEST_HTML = `<!doctype html>
       // Footer
       ctx.fillStyle = "#94a3b8";
       ctx.font = "bold 26px -apple-system, PingFang SC, sans-serif";
-      ctx.fillText("实测入口：https://speedtest.dayai.vip", 72, 1326);
+      const shareOrigin = location.protocol === "https:" && location.hostname.endsWith(".dayai.vip") ? location.origin : "https://speedtest.dayai.vip";
+      ctx.fillText("实测入口：" + shareOrigin, 72, 1326);
       ctx.font = "24px -apple-system, PingFang SC, sans-serif";
       ctx.fillText("开源 AI 排障工具 WiFidoctor：https://github.com/bxfzzti/WiFidoctor", 72, 1372);
 
@@ -3268,7 +3269,8 @@ export const SPEEDTEST_HTML = `<!doctype html>
           if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
             await navigator.share({ files: [file], title: "WiFidoctor 家庭网络体检成绩单" });
           } else {
-            await navigator.share({ title: "WiFidoctor 家庭网络体检成绩单", url: "https://speedtest.dayai.vip/" });
+            const shareUrl = location.protocol === "https:" && location.hostname.endsWith(".dayai.vip") ? location.origin + "/" : "https://speedtest.dayai.vip/";
+            await navigator.share({ title: "WiFidoctor 家庭网络体检成绩单", url: shareUrl });
           }
         } catch (err) {
           if (err && err.name !== "AbortError") showToast("系统分享不可用，可直接长按图片保存");

@@ -8,7 +8,11 @@ export default defineConfig({
     entrypoint,
     compatibilityDate: "2026-12-01",
     compatibilityFlags: ["nodejs_compat"],
-    domains: ["speedtest.example.com"],
+    domains: [
+      "speedtest.example.com",
+      // Optional short aliases (stay on their own URL while consolidating SEO via canonical):
+      // "wifi.example.com", "net.example.com", "speed.example.com", "ping.example.com",
+    ],
     workersDev: true,
     observability: {
       enabled: true,
