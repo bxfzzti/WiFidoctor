@@ -708,7 +708,7 @@ Page({
   // =================================================================
   // COPY REPORT (CHAT vs AGENT), POSTER SHARE/SAVE & WECHAT SHARE
   // =================================================================
-  copyReportWithAudience(audience, toastMsg) {
+  copyReportWithAudience(audience, toastMsg, durationMs) {
     if (!this._lastMetrics || !this.data.vm) return;
     vibrate('light');
     const vm = this.data.vm;
@@ -723,17 +723,17 @@ Page({
     wx.setClipboardData({
       data: report,
       success: function () {
-        wx.showToast({ title: toastMsg, icon: 'none', duration: 2200 });
+        wx.showToast({ title: toastMsg, icon: 'none', duration: durationMs || 2800 });
       },
     });
   },
 
   onCopyChatReport() {
-    this.copyReportWithAudience('chat', '已复制报告，可直接发给 AI 对话问修法');
+    this.copyReportWithAudience('chat', '已复制！可直接发给豆包、DeepSeek、元宝等对话 AI', 2800);
   },
 
   onCopyAgentReport() {
-    this.copyReportWithAudience('agent', '已复制 Agent 自动排查指令');
+    this.copyReportWithAudience('agent', '已复制！发给豆包工作 / Codex / Antigravity / DeepSeek Harness 等', 3400);
   },
 
   renderPosterTempFile(loadingTitle, onReady) {
