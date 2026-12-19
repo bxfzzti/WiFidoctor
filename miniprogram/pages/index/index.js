@@ -27,11 +27,28 @@ function vibrate(type) {
   } catch (e) {}
 }
 
+function pad2(n) {
+  return n < 10 ? '0' + n : '' + n;
+}
+
 function nowHHMM() {
   const d = new Date();
-  const hh = d.getHours() < 10 ? '0' + d.getHours() : '' + d.getHours();
-  const mm = d.getMinutes() < 10 ? '0' + d.getMinutes() : '' + d.getMinutes();
-  return hh + ':' + mm;
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+
+function nowDateTime() {
+  const d = new Date();
+  return (
+    d.getFullYear() +
+    '-' +
+    pad2(d.getMonth() + 1) +
+    '-' +
+    pad2(d.getDate()) +
+    ' ' +
+    pad2(d.getHours()) +
+    ':' +
+    pad2(d.getMinutes())
+  );
 }
 
 function scoreToLevel(score) {
@@ -325,6 +342,7 @@ Page({
         self._lastMeta = {
           totalMB: res.totalMB || 0,
           domainError: res.domainError || '',
+          testedAt: nowDateTime(),
         };
         if (res.domainError && res.metrics.down <= 0) {
           wx.showToast({
@@ -535,7 +553,7 @@ Page({
   },
 
   // =================================================================
-  // COPY REPORT, POSTER EXPORT & WECHAT SHARE
+  // COPY REPORT, EVIDENCE POSTER SHARE/SAVE & WECHAT SHARE
   // =================================================================
   onCopyReport() {
     if (!this._lastMetrics || !this.data.vm) return;
@@ -546,32 +564,40 @@ Page({
       currentPain: this.data.currentPain,
       wifiInfo: this._wifiRaw,
       history: this.data.history,
+      testedAt: this._lastMeta && this._lastMeta.testedAt ? this._lastMeta.testedAt : nowDateTime(),
     });
     wx.setClipboardData({
       data: report,
       success: function () {
-        wx.showToast({ title: '已复制体检报告', icon: 'success' });
+        wx.showToast({ title: '已复制报告，可直接粘贴发给装维', icon: 'none', duration: 2200 });
       },
     });
   },
 
-  onSavePoster() {
+  renderPosterTempFile(loadingTitle, onReady) {
     if (!this._lastMetrics || !this.data.vm || this.data.posterBusy) return;
     vibrate('medium');
     this.setData({ posterBusy: true });
-    wx.showLoading({ title: '生成高清成绩单...', mask: true });
+    wx.showLoading({ title: loadingTitle || '生成测速凭据图...', mask: true });
 
     const self = this;
     const vm = this.data.vm;
     const m = this._lastMetrics;
+    const testedAt = this._lastMeta && this._lastMeta.testedAt ? this._lastMeta.testedAt : nowDateTime();
+    const wifi = this._wifiRaw || {};
+
+    function finishBusy() {
+      wx.hideLoading();
+      self.setData({ posterBusy: false });
+    }
+
     const query = wx.createSelectorQuery().in(this);
     query
       .select('#posterCanvas')
       .fields({ node: true, size: true })
       .exec(function (res) {
         if (!res || !res[0] || !res[0].node) {
-          wx.hideLoading();
-          self.setData({ posterBusy: false });
+          finishBusy();
           wx.showToast({ title: '画布初始化失败，请重试', icon: 'none' });
           return;
         }
@@ -593,31 +619,42 @@ Page({
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, W, H);
 
-        // Header
+        // Header with exact timestamp for broadband installer acceptance/repair proof
         ctx.fillStyle = '#2997ff';
-        ctx.font = 'bold 26px sans-serif';
-        ctx.fillText('WiFidoctor · 家庭网络体检成绩单', 52, 86);
-        ctx.fillStyle = '#8e8e93';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.fillText('WiFidoctor · 宽带实测验收凭据', 52, 78);
+        ctx.fillStyle = '#a1a1a6';
         ctx.font = '22px sans-serif';
-        ctx.fillText('位置：' + m.room + '   |   套餐：' + self.data.currentPlan, 52, 126);
+        ctx.fillText('实测时间：' + testedAt + '   |   位置：' + m.room, 52, 118);
+
+        let envLine = '宽带套餐：' + self.data.currentPlan;
+        if (wifi.bandLabel) {
+          envLine += '   |   频段：' + wifi.bandLabel;
+          if (wifi.signalText) envLine += ' ' + wifi.signalText;
+        } else if (wifi.networkType) {
+          envLine += '   |   联网：' + String(wifi.networkType).toUpperCase();
+        }
+        ctx.fillStyle = '#8e8e93';
+        ctx.font = '21px sans-serif';
+        ctx.fillText(envLine.slice(0, 40), 52, 152);
 
         // Health Score (measured dynamically so 100 never overlaps "/ 100")
         const scoreStr = String(vm.score);
         ctx.fillStyle = vm.score >= 80 ? '#30d158' : vm.score >= 55 ? '#ff9f0a' : '#ff453a';
-        ctx.font = 'bold 120px sans-serif';
-        ctx.fillText(scoreStr, 52, 272);
+        ctx.font = 'bold 116px sans-serif';
+        ctx.fillText(scoreStr, 52, 286);
         const sw = ctx.measureText(scoreStr).width;
         ctx.fillStyle = '#8e8e93';
         ctx.font = 'bold 30px sans-serif';
-        ctx.fillText('/ 100 健康分', 52 + sw + 16, 266);
+        ctx.fillText('/ 100 健康分', 52 + sw + 16, 280);
 
         ctx.fillStyle = '#f5f5f7';
-        ctx.font = 'bold 30px sans-serif';
-        ctx.fillText('Bufferbloat ' + vm.grade.letter + ' 级   ·   ' + vm.verdict.lamp, 52, 332);
+        ctx.font = 'bold 29px sans-serif';
+        ctx.fillText('Bufferbloat ' + vm.grade.letter + ' 级   ·   ' + vm.verdict.lamp, 52, 344);
 
         // 4 Metric Boxes
         const boxes = [
-          { label: '国内多线下载', val: m.down + ' Mbps', sub: '单线程 ' + m.singleDown + 'M (' + m.singleRatio + '%)' },
+          { label: '国内 8 路下载', val: m.down + ' Mbps', sub: '单线程 ' + m.singleDown + 'M (' + m.singleRatio + '%)' },
           { label: '国内并发上传', val: m.up + ' Mbps', sub: '上传负载 +' + m.ulLoadedDelta + ' ms' },
           { label: '空闲延迟 / 抖动', val: m.idleAvg + ' ms', sub: '抖动 ' + m.idleJitter + ' ms · 丢包 ' + m.lossPct + '%' },
           { label: '高负载延迟增幅', val: m.loadedTimedOut ? '超时' : '+' + m.worstLoadDelta + ' ms', sub: '下载 +' + m.dlLoadedDelta + ' ms' },
@@ -626,12 +663,12 @@ Page({
           const col = i % 2;
           const row = Math.floor(i / 2);
           const bx = 52 + col * 332;
-          const by = 382 + row * 176;
+          const by = 392 + row * 174;
           ctx.fillStyle = 'rgba(255,255,255,0.06)';
-          ctx.fillRect(bx, by, 314, 154);
+          ctx.fillRect(bx, by, 314, 152);
           ctx.strokeStyle = 'rgba(255,255,255,0.14)';
           ctx.lineWidth = 1.5;
-          ctx.strokeRect(bx, by, 314, 154);
+          ctx.strokeRect(bx, by, 314, 152);
           ctx.fillStyle = '#8e8e93';
           ctx.font = '22px sans-serif';
           ctx.fillText(boxes[i].label, bx + 24, by + 44);
@@ -643,25 +680,25 @@ Page({
           ctx.fillText(boxes[i].sub, bx + 24, by + 132);
         }
 
-        // Verdict & Wi-Fi band
+        // Verdict & Next Action
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 28px sans-serif';
-        ctx.fillText('核心定界结论', 52, 790);
+        ctx.fillText('核心定界结论', 52, 798);
         ctx.fillStyle = '#d1d1d6';
         ctx.font = '24px sans-serif';
         const headText = vm.verdict.head || '';
-        ctx.fillText(headText.slice(0, 26), 52, 836);
-        if (headText.length > 26) ctx.fillText(headText.slice(26, 54), 52, 874);
+        ctx.fillText(headText.slice(0, 26), 52, 842);
+        if (headText.length > 26) ctx.fillText(headText.slice(26, 54), 52, 880);
 
         const step0 = vm.verdict.steps && vm.verdict.steps[0] ? vm.verdict.steps[0] : '';
         ctx.fillStyle = '#8cc9ff';
         ctx.font = '22px sans-serif';
-        ctx.fillText('建议优先动作：' + step0.slice(0, 26), 52, 932);
-        if (step0.length > 26) ctx.fillText(step0.slice(26, 56), 52, 968);
+        ctx.fillText('排查建议：' + step0.slice(0, 26), 52, 936);
+        if (step0.length > 26) ctx.fillText(step0.slice(26, 56), 52, 972);
 
         ctx.fillStyle = '#636366';
         ctx.font = '20px sans-serif';
-        ctx.fillText('WiFidoctor 微信小程序 · 纯本地测速与路由调优助手', 52, 1068);
+        ctx.fillText('WiFidoctor 微信小程序 · 宽带测速定界与装维报修凭据', 52, 1068);
 
         wx.canvasToTempFilePath({
           canvas: canvas,
@@ -669,27 +706,51 @@ Page({
           destWidth: W,
           destHeight: H,
           success: function (out) {
-            wx.saveImageToPhotosAlbum({
-              filePath: out.tempFilePath,
-              success: function () {
-                wx.hideLoading();
-                self.setData({ posterBusy: false });
-                wx.showToast({ title: '已保存到相册', icon: 'success' });
-              },
-              fail: function () {
-                wx.hideLoading();
-                self.setData({ posterBusy: false });
-                wx.previewImage({ urls: [out.tempFilePath] });
-              },
-            });
+            onReady(out.tempFilePath, finishBusy);
           },
           fail: function () {
-            wx.hideLoading();
-            self.setData({ posterBusy: false });
-            wx.showToast({ title: '导出失败，请重试', icon: 'none' });
+            finishBusy();
+            wx.showToast({ title: '图片生成失败，请重试', icon: 'none' });
           },
         });
       });
+  },
+
+  // 1-tap share crisp evidence card directly to broadband installer / WeChat friend
+  onSharePoster() {
+    this.renderPosterTempFile('生成装维测速图...', function (tempFilePath, finishBusy) {
+      finishBusy();
+      if (wx.showShareImageMenu) {
+        wx.showShareImageMenu({
+          path: tempFilePath,
+          needShowEntrance: true,
+          entrancePath: '/pages/index/index',
+          fail: function (err) {
+            const msg = err && err.errMsg ? String(err.errMsg) : '';
+            if (/cancel/i.test(msg)) return;
+            wx.previewImage({ urls: [tempFilePath] });
+          },
+        });
+      } else {
+        wx.previewImage({ urls: [tempFilePath] });
+      }
+    });
+  },
+
+  onSavePoster() {
+    this.renderPosterTempFile('保存高清测速图...', function (tempFilePath, finishBusy) {
+      wx.saveImageToPhotosAlbum({
+        filePath: tempFilePath,
+        success: function () {
+          finishBusy();
+          wx.showToast({ title: '已保存到相册', icon: 'success' });
+        },
+        fail: function () {
+          finishBusy();
+          wx.previewImage({ urls: [tempFilePath] });
+        },
+      });
+    });
   },
 
   onShareAppMessage() {
@@ -698,17 +759,17 @@ Page({
       const vm = this.data.vm;
       return {
         title:
-          '我在「' +
+          '【宽带实测】' +
           m.room +
-          '」实测下载 ' +
+          ' ↓' +
           m.down +
-          'M / 上传 ' +
+          'M ↑' +
           m.up +
-          'M（健康分 ' +
-          vm.score +
-          '，Bufferbloat ' +
+          'M · 延迟' +
+          m.idleAvg +
+          'ms · Bufferbloat ' +
           vm.grade.letter +
-          ' 级）',
+          '级',
         path: '/pages/index/index',
       };
     }

@@ -53,9 +53,18 @@
         <text class="gauge-sub">{{statusText}}</text>
       </view>
 
-      <!-- Action Button -->
-      <button class="btn-primary {{testing ? 'btn-stop' : ''}}" bindtap="onToggleTest">
-        {{testing ? '停止测速' : (hasResult ? '再测一次' : '开始测速')}}
+      <!-- Action Button (Immediate Post-Test Share Bar for Broadband Installer / WeChat) -->
+      <view wx:if="{{hasResult && !testing}}" class="hero-done-actions">
+        <button class="btn-share-main" loading="{{posterBusy}}" bindtap="onSharePoster">
+          发测速图给装维 / 微信好友
+        </button>
+        <view class="hero-sub-row">
+          <button class="btn-hero-sub" open-type="share">转发小程序卡片</button>
+          <button class="btn-hero-sub btn-retest" bindtap="onToggleTest">再测一次</button>
+        </view>
+      </view>
+      <button wx:else class="btn-primary {{testing ? 'btn-stop' : ''}}" bindtap="onToggleTest">
+        {{testing ? '停止测速' : '开始测速'}}
       </button>
 
       <!-- Mode Toggle -->
@@ -157,11 +166,11 @@
 
       <!-- Action Buttons -->
       <view class="glass-card action-card">
-        <button class="btn-primary btn-copy" bindtap="onCopyReport">复制完整体检报告（可发给 AI 深查）</button>
+        <button class="btn-primary btn-copy" bindtap="onCopyReport">复制文字报告（发装维 / AI 深查）</button>
         <view class="sub-btn-row">
-          <button class="btn-secondary" loading="{{posterBusy}}" bindtap="onSavePoster">保存成绩单</button>
-          <button class="btn-secondary" open-type="share">转发给家人</button>
-          <button class="btn-secondary" data-tab="router" bindtap="onSwitchTab">去调路由器</button>
+          <button class="btn-secondary" loading="{{posterBusy}}" bindtap="onSharePoster">发测速图</button>
+          <button class="btn-secondary" loading="{{posterBusy}}" bindtap="onSavePoster">存相册</button>
+          <button class="btn-secondary" data-tab="router" bindtap="onSwitchTab">去调路由</button>
         </view>
 
         <!-- Collapsible Plan & Pain-Point Refinement -->

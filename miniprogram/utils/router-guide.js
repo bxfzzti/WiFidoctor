@@ -84,9 +84,10 @@ function buildMiniProgramReport(m, verdict, grade, score, ctx) {
   const wifi = ctx && ctx.wifiInfo ? ctx.wifiInfo : null;
   const history = ctx && Array.isArray(ctx.history) ? ctx.history : [];
 
+  const testedAt = ctx && ctx.testedAt ? ctx.testedAt : '';
   const lines = [
-    '【WiFidoctor 家庭网络体检报告】',
-    '• 位置与设备：微信小程序｜' + room,
+    '【WiFidoctor 宽带实测验收报告】',
+    '• 位置与设备：微信小程序｜' + room + (testedAt ? '｜' + testedAt : ''),
     '• 宽带套餐与痛点：' + plan + '｜' + pain,
   ];
 
