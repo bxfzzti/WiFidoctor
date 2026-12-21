@@ -80,7 +80,7 @@ const QUICK_RULES = [
 function buildMiniProgramReport(m, verdict, grade, score, ctx) {
   const room = m.room || '当前位置';
   const plan = ctx && ctx.currentPlan ? ctx.currentPlan : '不确定';
-  const pain = ctx && ctx.currentPain ? ctx.currentPain : '例行体检';
+  const pain = ctx && ctx.currentPain ? ctx.currentPain : '例行测速';
   const wifi = ctx && ctx.wifiInfo ? ctx.wifiInfo : null;
   const history = ctx && Array.isArray(ctx.history) ? ctx.history : [];
   const testedAt = ctx && ctx.testedAt ? ctx.testedAt : '';
@@ -89,10 +89,10 @@ function buildMiniProgramReport(m, verdict, grade, score, ctx) {
   const lines = [];
   if (audience === 'agent') {
     lines.push(
-      '请用 home-network-troubleshooter (WiFidoctor) 帮我分析以下家庭网络实测数据（若未安装 Skill，请严格按：1.若具备本机终端/只读命令执行能力，先自动做一次纯只读、不改配置、不断网的本机快检——核查网卡协商100baseTX/1000baseT与接口错误帧Ierrs/Oerrs、Wi-Fi频段速率与DFS信道、系统代理与TUN、DNS耗时与IPv6黑洞、网关分段Ping，再结合下方数据下结论；2.区分百兆线/2.4G粘连/单流掉速/上行拥塞/代理分流，未核实光猫桥接和宽带账密前绝不建议改PPPoE；3.涉及物理或路由器后台操作时，每次只给1个最低成本验证动作）：'
+      '请用 home-network-troubleshooter 技能帮我分析以下家庭网络实测数据（若未安装 Skill，请严格按：1.若具备本机终端/只读命令执行能力，先自动做一次纯只读、不改配置、不断网的本机快检——核查网卡协商100baseTX/1000baseT与接口错误帧Ierrs/Oerrs、Wi-Fi频段速率与DFS信道、系统代理与TUN、DNS耗时与IPv6黑洞、网关分段Ping，再结合下方数据下结论；2.区分百兆线/2.4G粘连/单流掉速/上行拥塞/代理分流，未核实光猫桥接和宽带账密前绝不建议改PPPoE；3.涉及物理或路由器后台操作时，每次只给1个最低成本验证动作）：'
     );
   } else {
-    lines.push('【WiFidoctor 家庭网络测速报告】');
+    lines.push('【路由WiFi测速工具 · 家庭网络测速报告】');
   }
 
   lines.push('• 位置与时间：微信小程序｜' + room + (testedAt ? '｜' + testedAt : ''));
@@ -117,7 +117,7 @@ function buildMiniProgramReport(m, verdict, grade, score, ctx) {
   lines.push(
     '• 延迟与抖动：空闲 ' + m.idleAvg + ' ms（抖动 ' + m.idleJitter + ' ms，丢包 ' + m.lossPct + '%）｜' + bloatDesc
   );
-  lines.push('• 健康评分：' + score + '/100｜自动定界：' + verdict.head);
+  lines.push('• 综合评分：' + score + '/100｜自动定界：' + verdict.head);
 
   if (history.length > 1) {
     const cmp = history

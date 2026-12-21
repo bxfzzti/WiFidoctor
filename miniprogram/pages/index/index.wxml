@@ -3,7 +3,7 @@
   <view class="top-nav">
     <view class="brand-row">
       <view class="brand-dot"></view>
-      <text class="brand-name">WiFidoctor</text>
+      <text class="brand-name">路由WiFi测速</text>
       <text class="brand-tag">测速定界</text>
     </view>
     <view class="seg-tabs">
@@ -117,7 +117,7 @@
     <!-- Card 2A: Pre-Test & Live 4-Step Inspection Console (fills launch view & animates during test) -->
     <view wx:if="{{!hasResult || testing}}" class="glass-card check-card">
       <view class="check-head">
-        <text class="check-title">{{testing ? '正在逐项执行深度体检' : '4 项深度网络体检'}}</text>
+        <text class="check-title">{{testing ? '正在逐项执行深度测速' : '4 项深度网络检测'}}</text>
         <text class="check-badge">{{testing ? progressPct + '%' : '全自动定界'}}</text>
       </view>
       <view class="check-list">
@@ -143,7 +143,7 @@
     <view wx:if="{{hasResult && vm && !testing}}" class="glass-card verdict-card bd-{{vm.verdict.level}}">
       <view class="badge-row">
         <text class="tag-pill st-{{vm.verdict.level}}">{{vm.verdict.lamp}}</text>
-        <text class="tag-pill st-{{vm.scoreLevel}}">健康分 {{vm.score}}</text>
+        <text class="tag-pill st-{{vm.scoreLevel}}">综合评分 {{vm.score}}</text>
         <text class="tag-pill st-{{vm.grade.level}}">Bufferbloat {{vm.grade.letter}}</text>
       </view>
 
@@ -288,7 +288,7 @@
 
   <!-- Single-Line Crisp Footer Note -->
   <view class="footer-note">
-    <text>WiFidoctor · 纯本地测速与网络诊断 · 不采集任何密码</text>
+    <text>路由WiFi测速工具 · 纯本地测速与路由调优 · 不采集任何密码</text>
   </view>
 
   <!-- Hidden Offscreen Canvas 2D for Crisp High-DPI Score Card Export -->

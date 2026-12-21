@@ -19,7 +19,7 @@ const {
 const HISTORY_STORAGE_KEY = 'wfd_mp_history_v1';
 const ROOMS = ['当前位置', '客厅', '卧室', '书房', '卫生间'];
 const PLANS = ['不确定', '100M', '200M', '300M', '500M', '1000M'];
-const PAINS = ['例行体检', '速度跑不满', '游戏跳 Ping', '视频卡顿', '偶发断流'];
+const PAINS = ['例行测速', '速度跑不满', '游戏跳 Ping', '视频卡顿', '偶发断流'];
 
 function vibrate(type) {
   try {
@@ -134,7 +134,7 @@ Page({
 
     currentRoom: '当前位置',
     currentPlan: '不确定',
-    currentPain: '例行体检',
+    currentPain: '例行测速',
     mode: 'fast',
 
     wifiInfo: {
@@ -784,7 +784,7 @@ Page({
         // Header with exact timestamp
         ctx.fillStyle = '#2997ff';
         ctx.font = 'bold 28px sans-serif';
-        ctx.fillText('WiFidoctor · 网络测速结果', 52, 78);
+        ctx.fillText('路由WiFi测速工具 · 网络测速结果', 52, 78);
         ctx.fillStyle = '#a1a1a6';
         ctx.font = '22px sans-serif';
         ctx.fillText('实测时间：' + testedAt + '   |   位置：' + m.room, 52, 118);
@@ -808,7 +808,7 @@ Page({
         const sw = ctx.measureText(scoreStr).width;
         ctx.fillStyle = '#8e8e93';
         ctx.font = 'bold 30px sans-serif';
-        ctx.fillText('/ 100 健康分', 52 + sw + 16, 280);
+        ctx.fillText('/ 100 综合评分', 52 + sw + 16, 280);
 
         ctx.fillStyle = '#f5f5f7';
         ctx.font = 'bold 29px sans-serif';
@@ -860,7 +860,7 @@ Page({
 
         ctx.fillStyle = '#636366';
         ctx.font = '20px sans-serif';
-        ctx.fillText('WiFidoctor 微信小程序 · 真实应用层测速与网络诊断', 52, 1068);
+        ctx.fillText('路由WiFi测速工具 · 真实应用层测速与网络分析', 52, 1068);
 
         wx.canvasToTempFilePath({
           canvas: canvas,
@@ -936,14 +936,14 @@ Page({
       };
     }
     return {
-      title: 'WiFidoctor · 几秒测清家里真实带宽、2.4G/5G 频段与 Bufferbloat 瓶颈',
+      title: '路由WiFi测速工具 · 几秒测清家里真实带宽、2.4G/5G 频段与延迟瓶颈',
       path: '/pages/index/index',
     };
   },
 
   onShareTimeline() {
     return {
-      title: 'WiFidoctor 家庭网络测速与路由器调优助手',
+      title: '路由WiFi测速工具 · 家庭网络测速与路由器调优助手',
     };
   },
 });
