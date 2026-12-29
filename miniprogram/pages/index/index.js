@@ -464,8 +464,8 @@ Page({
     this.setData({
       testing: true,
       progressPct: 5,
-      gaugeText: '0.0',
-      statusText: '[' + room + '] 正在初始化国内 8 路并发测速...',
+      gaugeText: '--.-',
+      statusText: '[' + room + '] 正在初始化测速连接...',
       waveCaption: '实时吞吐曲线（采集准备中）',
       kpi: createIdleKpi(),
       checkItems: buildLiveCheckItems('ping', {}),
@@ -539,8 +539,8 @@ Page({
             }
             patch.kpi = nextKpi;
           }
-          if (ev.stage !== 'ping') {
-            patch.gaugeText = Number(ev.liveMbps || 0).toFixed(1);
+          if (ev.stage !== 'ping' && Number(ev.liveMbps) > 0) {
+            patch.gaugeText = Number(ev.liveMbps).toFixed(1);
             patch.waveCaption =
               ev.stage === 'single'
                 ? '单流下载 ' + ev.liveMbps + ' Mbps'

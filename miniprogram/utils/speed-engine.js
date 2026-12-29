@@ -564,14 +564,19 @@ function runSeamlessDownload(opts, state) {
       sliding.push({ t: now, bytes: allBytes });
       while (sliding.length > 2 && now - sliding[0].t > 1200) sliding.shift();
       let liveMbps = smoothDlMbps;
-      if (sliding.length >= 2 && now - sliding[0].t >= 400) {
+      if (allBytes > 0 && sliding.length >= 2 && now - sliding[0].t >= 140) {
         const spanSec = (now - sliding[0].t) / 1000;
-        const raw = ((allBytes - sliding[0].bytes) * 8 * GOODPUT_FACTOR) / (spanSec * 1e6);
-        smoothDlMbps = smoothDlMbps > 0 ? +(smoothDlMbps * 0.45 + raw * 0.55).toFixed(1) : +raw.toFixed(1);
-        liveMbps = smoothDlMbps;
+        const deltaBytes = allBytes - sliding[0].bytes;
+        if (deltaBytes > 0) {
+          const raw = (deltaBytes * 8 * GOODPUT_FACTOR) / (spanSec * 1e6);
+          smoothDlMbps = smoothDlMbps > 0 ? +(smoothDlMbps * 0.45 + raw * 0.55).toFixed(1) : +raw.toFixed(1);
+          liveMbps = smoothDlMbps;
+        }
       }
-      timeline.push({ phase: phase, v: liveMbps });
-      if (opts.onTick && now - lastEmitAt >= 160) {
+      if (liveMbps > 0) {
+        timeline.push({ phase: phase, v: liveMbps });
+      }
+      if (opts.onTick && now - lastEmitAt >= 160 && liveMbps > 0) {
         lastEmitAt = now;
         const frac = Math.min(1, (now - startAt) / estTotalMs);
         opts.onTick(phase, liveMbps, frac, timeline);
@@ -676,15 +681,16 @@ function runUploadPhase(opts, state) {
           }
           if (running && !state.aborted) fireUpload(idx);
         },
-        fail: function () {
+        fail: function (err) {
           if (isPrimary && running && !state.aborted) {
-            primaryFailures += 1;
+            const msg = err && err.errMsg ? String(err.errMsg) : '';
+            primaryFailures += /domain/i.test(msg) ? 2 : 1;
             if (primaryFailures >= 2) useFallback = true;
           }
           if (running && !state.aborted) {
             setTimeout(function () {
               fireUpload(idx);
-            }, 100);
+            }, 60);
           }
         },
       });
@@ -721,16 +727,29 @@ function runUploadPhase(opts, state) {
       }
 
       sliding.push({ t: now, bytes: ackBytes });
-      while (sliding.length > 2 && now - sliding[0].t > 1400) sliding.shift();
+      while (sliding.length > 2 && now - sliding[0].t > 1800) sliding.shift();
       let mbps = smoothUpMbps;
-      if (sliding.length >= 2 && now - sliding[0].t >= 450) {
-        const spanSec = (now - sliding[0].t) / 1000;
-        const raw = ((ackBytes - sliding[0].bytes) * 8 * GOODPUT_FACTOR) / (spanSec * 1e6);
-        smoothUpMbps = smoothUpMbps > 0 ? +(smoothUpMbps * 0.45 + raw * 0.55).toFixed(1) : +raw.toFixed(1);
-        mbps = smoothUpMbps;
+      if (ackBytes > 0) {
+        let raw = 0;
+        if (sliding.length >= 2 && now - sliding[0].t >= 250) {
+          const spanSec = (now - sliding[0].t) / 1000;
+          const deltaBytes = ackBytes - sliding[0].bytes;
+          if (deltaBytes > 0) {
+            raw = (deltaBytes * 8 * GOODPUT_FACTOR) / (spanSec * 1e6);
+          }
+        }
+        if (raw <= 0 && now > startAt + 120) {
+          raw = (ackBytes * 8 * GOODPUT_FACTOR) / (((now - startAt) / 1000) * 1e6);
+        }
+        if (raw > 0) {
+          smoothUpMbps = smoothUpMbps > 0 ? +(smoothUpMbps * 0.5 + raw * 0.5).toFixed(1) : +raw.toFixed(1);
+          mbps = smoothUpMbps;
+        }
       }
-      timeline.push({ phase: 'up', v: mbps });
-      if (opts.onTick && now - lastEmitAt >= 160) {
+      if (mbps > 0) {
+        timeline.push({ phase: 'up', v: mbps });
+      }
+      if (opts.onTick && now - lastEmitAt >= 160 && mbps > 0) {
         lastEmitAt = now;
         opts.onTick(mbps, Math.min(1, (now - startAt) / durationMs), timeline);
       }
