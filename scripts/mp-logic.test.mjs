@@ -107,15 +107,16 @@ test('synced miniprogram/utils/logic.js passes all critical diagnostic & scoring
   );
 });
 
-test('speed engine precision helpers: median latency, trimmed throughput & 512KB ASCII upload payload', () => {
-  // Single 180ms Wi-Fi scan spike must not corrupt median latency
+test('speed engine precision helpers: median latency, byte-conservation integral & 512KB ASCII upload payload', () => {
+  // Single 180ms Wi-Fi scan spike must not corrupt median latency or median jitter
   const st = engine.calcStats([14, 15, 16, 15, 180, 14, 16]);
   assert.equal(st.median, 15);
   assert.equal(st.avg, 15);
+  assert.ok(st.jitter <= 3, 'Median jitter must resist single spike, got ' + st.jitter);
 
-  // Trimmed mean drops slow-start dip & burst spike
-  const trimmed = engine.calcTrimmedThroughput([120, 480, 505, 510, 495, 500, 920]);
-  assert.ok(trimmed >= 485 && trimmed <= 515, 'Trimmed throughput should stabilize near 500, got ' + trimmed);
+  // Byte-conservation steady-state integral (e.g. 350 MB in 3.5s => exactly 800.0 Mbps)
+  const integral = engine.calcSteadyIntegralMbps(350 * 1e6, 1000, 4500, 0.5);
+  assert.equal(integral, 800);
 
   // Upload payload must be exact 512KB pure printable ASCII string
   const payload = engine.getUploadPayload();

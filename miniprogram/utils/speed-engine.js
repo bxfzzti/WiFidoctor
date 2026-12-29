@@ -1,10 +1,11 @@
 // High-precision WeChat Mini Program multi-stage speedtest & Wi-Fi inspector.
 // Pure ES2018 CommonJS (zero ?? / ?.), throttled callbacks for lean setData.
-// Precision guarantees:
-// 1. P50 median latency (immune to single Wi-Fi scan spikes).
-// 2. TCP slow-start warmup + 200ms steady-state trimmed-mean throughput slices.
+// Precision & repeatability guarantees:
+// 1. P50 median latency & median jitter (immune to single Wi-Fi scan spikes).
+// 2. Strict steady-state byte-conservation integral (netBytes / netDuration after TCP warmup):
+//    eliminates iOS wx.downloadFile 1% progress-step quantization aliasing that caused 300M-995M variance.
 // 3. 300ms queue drain cooldown between download and upload phases.
-// 4. 512KB incompressible ASCII string payload + server-verified receivedBytes upload sink.
+// 4. 512KB incompressible ASCII string payload + server-verified receivedBytes integral upload sink.
 
 const {
   PING_URLS,
@@ -70,28 +71,14 @@ function calcStats(arr) {
   };
 }
 
-// Trimmed mean over steady-state throughput slices (discards bottom 15% ramp/dips & top 10% burst spikes)
-function calcTrimmedThroughput(samples) {
-  if (!samples || !samples.length) return 0;
-  const valid = [];
-  for (let i = 0; i < samples.length; i++) {
-    if (samples[i] > 0 && isFinite(samples[i])) valid.push(samples[i]);
+// Pure byte-conservation steady-state integral (bps -> Mbps):
+// Guarantees zero aliasing/inflation even when OS progress callbacks fire in coarse 1% (~1.76MB) steps.
+function calcSteadyIntegralMbps(countedBytes, startAtMs, endAtMs, minSec) {
+  if (!countedBytes || countedBytes <= 0 || !startAtMs || !endAtMs || endAtMs <= startAtMs) {
+    return 0;
   }
-  if (!valid.length) return 0;
-  valid.sort(function (a, b) {
-    return a - b;
-  });
-  if (valid.length <= 3) {
-    let s = 0;
-    for (let k = 0; k < valid.length; k++) s += valid[k];
-    return +(s / valid.length).toFixed(1);
-  }
-  const lowCut = Math.max(1, Math.floor(valid.length * 0.15));
-  const dropHigh = valid.length >= 5 ? Math.max(1, Math.floor(valid.length * 0.12)) : 0;
-  const highCut = Math.max(lowCut + 1, valid.length - dropHigh);
-  let sum = 0;
-  for (let j = lowCut; j < highCut; j++) sum += valid[j];
-  return +(sum / (highCut - lowCut)).toFixed(1);
+  const sec = Math.max(minSec || 0.35, (endAtMs - startAtMs) / 1000);
+  return +((countedBytes * 8 * GOODPUT_FACTOR) / (sec * 1e6)).toFixed(1);
 }
 
 function getNetworkSummary() {
@@ -310,11 +297,11 @@ async function runIdlePing(count, state, onProgress) {
 // 4. Never fabricates tail bytes from hardcoded constants; trusts verified progress/stat size.
 function runSeamlessDownload(opts, state) {
   return new Promise(function (resolve) {
-    const singleTargetMs = opts.singleTargetMs || 1800;
+    const singleTargetMs = opts.singleTargetMs || 2000;
     const singleWarmupMs = opts.singleWarmupMs || 600;
-    const singleMaxWaitMs = opts.singleMaxWaitMs || 2800;
-    const multiDurMs = opts.multiDurMs || 4000;
-    const multiWarmupMs = opts.multiWarmupMs || 900;
+    const singleMaxWaitMs = opts.singleMaxWaitMs || 3000;
+    const multiDurMs = opts.multiDurMs || 4500;
+    const multiWarmupMs = opts.multiWarmupMs || 1000;
     const pingUrl = opts.pingUrl || PING_URLS[0];
     const pool = DL_POOL;
 
@@ -341,10 +328,6 @@ function runSeamlessDownload(opts, state) {
     const loadedPings = [];
     const timeline = [];
     const sliding = [];
-    const singleSteadySlices = [];
-    const multiSteadySlices = [];
-    let lastSliceAt = 0;
-    let lastSliceBytes = 0;
     let lastEmitAt = 0;
     let multiTimer = null;
     let endTimer = null;
@@ -374,8 +357,6 @@ function runSeamlessDownload(opts, state) {
       allBytes += delta;
       if (!firstByteAt) {
         firstByteAt = now;
-        lastSliceAt = now;
-        lastSliceBytes = allBytes;
         sliding.push({ t: now, bytes: 0 });
         if (phase === 'single' && multiTimer) {
           clearTimeout(multiTimer);
@@ -383,7 +364,7 @@ function runSeamlessDownload(opts, state) {
           state.timers.push(multiTimer);
         }
       }
-      // Instant first live readout (~40ms after first byte) so the gauge starts moving within <0.5s
+      // Instant first live readout (~40ms after first byte) so the gauge starts moving quickly
       if (smoothDlMbps === 0 && now - firstByteAt >= 40 && allBytes >= 32768) {
         const initSec = Math.max(0.05, (now - firstByteAt) / 1000);
         const initMbps = +Math.min(1200, (allBytes * 8 * GOODPUT_FACTOR) / (initSec * 1e6)).toFixed(1);
@@ -420,19 +401,13 @@ function runSeamlessDownload(opts, state) {
       if (phase !== 'single') return;
       phase = 'multi';
       multiStartAt = now;
-      lastSliceAt = now;
-      lastSliceBytes = allBytes;
 
-      const sliceTrimmed = calcTrimmedThroughput(singleSteadySlices);
-      let avgFallback = 0;
-      if (singleCountedBytes > 0 && singleEndAt > singleWarmupAt) {
-        const sec1 = Math.max(0.25, (singleEndAt - singleWarmupAt) / 1000);
-        avgFallback = +((singleCountedBytes * 8 * GOODPUT_FACTOR) / (sec1 * 1e6)).toFixed(1);
+      const steadySingle = calcSteadyIntegralMbps(singleCountedBytes, singleWarmupAt, singleEndAt, 0.3);
+      if (steadySingle > 0) {
+        singleDown = steadySingle;
       } else if (allBytes > 0 && firstByteAt) {
-        const secFallback = Math.max(0.35, (now - firstByteAt) / 1000);
-        avgFallback = +((allBytes * 8 * GOODPUT_FACTOR) / (secFallback * 1e6)).toFixed(1);
+        singleDown = calcSteadyIntegralMbps(allBytes, firstByteAt, now, 0.35);
       }
-      singleDown = sliceTrimmed > 0 ? sliceTrimmed : avgFallback;
     }
 
     function spawnWorker(slotIdx, fallbackFlag) {
@@ -505,21 +480,13 @@ function runSeamlessDownload(opts, state) {
       finalizeSingle(now);
       abortAll();
 
-      const sliceTrimmed = calcTrimmedThroughput(multiSteadySlices);
-
-      let finalBytes = multiCountedBytes;
-      let startT = multiWarmupAt || (multiStartAt ? multiStartAt + multiWarmupMs : startAt);
-      let endT = multiLastByteAt > startT ? multiLastByteAt : now;
-      if (finalBytes <= 0 && allBytes > 0) {
-        finalBytes = allBytes;
-        startT = firstByteAt || startAt;
-        endT = now;
+      // Pure byte-conservation integral over the entire steady-state multi-stream window (~3.5-5.0s)
+      // Eliminates coarse 1% progress-callback quantization error completely
+      let multiMbps = calcSteadyIntegralMbps(multiCountedBytes, multiWarmupAt, multiLastByteAt, 0.5);
+      if (multiMbps <= 0 && allBytes > 0 && firstByteAt) {
+        multiMbps = calcSteadyIntegralMbps(allBytes, firstByteAt, now, 0.4);
       }
-      const sec = Math.max(0.35, (endT - startT) / 1000);
-      const rawAvgMbps = finalBytes > 0 ? +((finalBytes * 8 * GOODPUT_FACTOR) / (sec * 1e6)).toFixed(1) : 0;
 
-      // Prefer steady-state trimmed slices when enough samples exist; fall back to integrated steady average
-      const multiMbps = multiSteadySlices.length >= 4 && sliceTrimmed > 0 ? sliceTrimmed : rawAvgMbps;
       resolve({
         mbps: Math.max(multiMbps, singleDown),
         singleDown: singleDown,
@@ -565,29 +532,15 @@ function runSeamlessDownload(opts, state) {
       if (!running || state.aborted) return;
       const now = Date.now();
 
-      // Record steady-state 200ms slice throughput after warmup
-      if (lastSliceAt > 0 && now - lastSliceAt >= 180) {
-        const dtSec = (now - lastSliceAt) / 1000;
-        const dBytes = allBytes - lastSliceBytes;
-        const sliceMbps = dBytes > 0 ? (dBytes * 8 * GOODPUT_FACTOR) / (dtSec * 1e6) : 0;
-        if (phase === 'single' && firstByteAt && now - firstByteAt >= singleWarmupMs && sliceMbps > 0) {
-          singleSteadySlices.push(sliceMbps);
-        } else if (phase === 'multi' && multiStartAt && now - multiStartAt >= multiWarmupMs && sliceMbps > 0) {
-          multiSteadySlices.push(sliceMbps);
-        }
-        lastSliceAt = now;
-        lastSliceBytes = allBytes;
-      }
-
       sliding.push({ t: now, bytes: allBytes });
-      while (sliding.length > 2 && now - sliding[0].t > 1200) sliding.shift();
+      while (sliding.length > 2 && now - sliding[0].t > 1400) sliding.shift();
       let liveMbps = smoothDlMbps;
-      if (allBytes > 0 && sliding.length >= 2 && now - sliding[0].t >= 100) {
+      if (allBytes > 0 && sliding.length >= 2 && now - sliding[0].t >= 180) {
         const spanSec = (now - sliding[0].t) / 1000;
         const deltaBytes = allBytes - sliding[0].bytes;
         if (deltaBytes > 0) {
           const raw = (deltaBytes * 8 * GOODPUT_FACTOR) / (spanSec * 1e6);
-          smoothDlMbps = smoothDlMbps > 0 ? +(smoothDlMbps * 0.4 + raw * 0.6).toFixed(1) : +raw.toFixed(1);
+          smoothDlMbps = smoothDlMbps > 0 ? +(smoothDlMbps * 0.55 + raw * 0.45).toFixed(1) : +raw.toFixed(1);
           liveMbps = smoothDlMbps;
         }
       }
@@ -647,9 +600,6 @@ function runUploadPhase(opts, state) {
     let countedAckBytes = 0;
     let warmupAt = 0;
     let lastAckAt = 0;
-    let lastSliceAt = startAt;
-    let lastSliceBytes = 0;
-    const steadySlices = [];
     const loadedPings = [];
     const timeline = [];
     const sliding = [];
@@ -734,16 +684,6 @@ function runUploadPhase(opts, state) {
       if (!running || state.aborted) return;
       const now = Date.now();
 
-      if (now - lastSliceAt >= 280 && ackBytes > lastSliceBytes) {
-        const dtSec = (now - lastSliceAt) / 1000;
-        const sliceMbps = ((ackBytes - lastSliceBytes) * 8 * GOODPUT_FACTOR) / (dtSec * 1e6);
-        if (now - startAt >= warmupMs && sliceMbps > 0) {
-          steadySlices.push(sliceMbps);
-        }
-        lastSliceAt = now;
-        lastSliceBytes = ackBytes;
-      }
-
       sliding.push({ t: now, bytes: ackBytes });
       while (sliding.length > 2 && now - sliding[0].t > 1800) sliding.shift();
       let mbps = smoothUpMbps;
@@ -760,7 +700,7 @@ function runUploadPhase(opts, state) {
           raw = (ackBytes * 8 * GOODPUT_FACTOR) / (((now - startAt) / 1000) * 1e6);
         }
         if (raw > 0) {
-          smoothUpMbps = smoothUpMbps > 0 ? +(smoothUpMbps * 0.5 + raw * 0.5).toFixed(1) : +raw.toFixed(1);
+          smoothUpMbps = smoothUpMbps > 0 ? +(smoothUpMbps * 0.55 + raw * 0.45).toFixed(1) : +raw.toFixed(1);
           mbps = smoothUpMbps;
         }
       }
@@ -779,17 +719,11 @@ function runUploadPhase(opts, state) {
       clearInterval(tickTimer);
       const now = Date.now();
 
-      let integratedMbps = 0;
-      if (countedAckBytes > 0 && lastAckAt > warmupAt) {
-        const sec = Math.max(0.4, (lastAckAt - warmupAt) / 1000);
-        integratedMbps = +((countedAckBytes * 8 * GOODPUT_FACTOR) / (sec * 1e6)).toFixed(1);
-      } else if (ackBytes > 0) {
-        const sec = Math.max(0.4, (now - startAt) / 1000);
-        integratedMbps = +((ackBytes * 8 * GOODPUT_FACTOR) / (sec * 1e6)).toFixed(1);
+      // Pure byte-conservation integral of server-verified receivedBytes after 1.2s warmup
+      let finalMbps = calcSteadyIntegralMbps(countedAckBytes, warmupAt, lastAckAt, 0.5);
+      if (finalMbps <= 0 && ackBytes > 0) {
+        finalMbps = calcSteadyIntegralMbps(ackBytes, startAt, now, 0.4);
       }
-
-      const trimmed = calcTrimmedThroughput(steadySlices);
-      const finalMbps = steadySlices.length >= 4 && trimmed > 0 ? +((trimmed * 0.5 + integratedMbps * 0.5)).toFixed(1) : integratedMbps;
 
       resolve({
         mbps: finalMbps,
@@ -833,8 +767,8 @@ function createSpeedRunner() {
 
     const cfg =
       mode === 'precise'
-        ? { pingCount: 8, singleTargetMs: 2400, singleMaxWaitMs: 3400, multiDurMs: 5200, upMs: 5000 }
-        : { pingCount: 5, singleTargetMs: 1800, singleMaxWaitMs: 2600, multiDurMs: 3800, upMs: 4000 };
+        ? { pingCount: 8, singleTargetMs: 2400, singleMaxWaitMs: 3400, multiDurMs: 5600, upMs: 5200 }
+        : { pingCount: 5, singleTargetMs: 1900, singleMaxWaitMs: 2800, multiDurMs: 4500, upMs: 4500 };
 
     const allTimeline = [];
 
@@ -903,7 +837,7 @@ function createSpeedRunner() {
         singleWarmupMs: 600,
         singleMaxWaitMs: cfg.singleMaxWaitMs,
         multiDurMs: cfg.multiDurMs,
-        multiWarmupMs: 900,
+        multiWarmupMs: 1000,
         pingUrl: pingRes.activeUrl,
         onPhaseChange: function (nextPhase, singleMbps, seg) {
           if (nextPhase === 'multi') {
@@ -958,7 +892,7 @@ function createSpeedRunner() {
       {
         concurrency: 4,
         durationMs: cfg.upMs,
-        warmupMs: 1000,
+        warmupMs: 1200,
         pingUrl: pingRes.activeUrl,
         onTick: function (mbps, frac, seg) {
           onUpdate({
@@ -1020,7 +954,7 @@ function createSpeedRunner() {
 
 module.exports = {
   calcStats,
-  calcTrimmedThroughput,
+  calcSteadyIntegralMbps,
   getUploadPayload,
   getNetworkSummary,
   inspectConnectedWifi,
