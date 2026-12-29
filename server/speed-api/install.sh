@@ -10,9 +10,9 @@ RAW_URL="${SPEED_API_SRC_URL:-https://cdn.jsdelivr.net/gh/bxfzzti/WiFidoctor@mai
 mkdir -p "${DATA_DIR}"
 
 echo "[1/4] Downloading server.mjs..."
-curl -fsSL --retry 3 --connect-timeout 10 "${RAW_URL}" -o "${APP_DIR}/server.mjs.tmp"
-/usr/local/bin/node --check "${APP_DIR}/server.mjs.tmp"
-mv "${APP_DIR}/server.mjs.tmp" "${APP_DIR}/server.mjs"
+curl -fsSL --retry 3 --connect-timeout 10 "${RAW_URL}" -o "${APP_DIR}/server.tmp.mjs"
+/usr/local/bin/node --check "${APP_DIR}/server.tmp.mjs"
+mv "${APP_DIR}/server.tmp.mjs" "${APP_DIR}/server.mjs"
 chmod 755 "${APP_DIR}/server.mjs"
 
 echo "[2/4] Installing systemd service speed-api.service..."
