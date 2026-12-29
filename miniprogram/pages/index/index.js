@@ -449,10 +449,6 @@ Page({
     }
 
     vibrate('medium');
-    // Auto-detect connected Wi-Fi band/SSID/signal on explicit user test start (WeChat privacy compliant)
-    if (this.data.wifiInfo && this.data.wifiInfo.networkType === 'wifi') {
-      this.detectWifiBand(true);
-    }
     this._timeline = [];
     this._livePartial = {};
     const runner = createSpeedRunner();
@@ -576,6 +572,10 @@ Page({
         }
         self.applyMetricsToView(res.metrics, true);
         self.scheduleWaveDraw(0);
+        // Inspect Wi-Fi band after measurement finishes so OS Wi-Fi scan never causes ping jitter spikes
+        if (self.data.wifiInfo && self.data.wifiInfo.networkType === 'wifi' && !self.data.wifiInfo.checked) {
+          self.detectWifiBand(true);
+        }
 
         // Async anonymized report to blend real national/provincial percentile (never blocks UI)
         if (res.metrics && res.metrics.down > 0 && self.data.vm) {

@@ -55,11 +55,9 @@ function calcStats(arr) {
   });
   let jitter = 0;
   if (diffs.length > 0) {
-    // Trimmed mean of adjacent deltas (drop top single outlier spike when >=4 samples)
-    const cut = diffs.length >= 4 ? diffs.length - 1 : diffs.length;
-    let dSum = 0;
-    for (let j = 0; j < cut; j++) dSum += diffs[j];
-    jitter = dSum / cut;
+    // Use median of adjacent deltas so 1-2 OS/Wi-Fi scan spikes never inflate steady HTTP jitter
+    const dMid = Math.floor(diffs.length / 2);
+    jitter = diffs.length % 2 === 1 ? diffs[dMid] : (diffs[dMid - 1] + diffs[dMid]) / 2;
   }
 
   return {
@@ -276,20 +274,25 @@ function probePingOnce(url, timeoutMs, tracker) {
 
 async function runIdlePing(count, state, onProgress) {
   let activeUrl = PING_URLS[0];
+  // 2 warmup HEAD probes to establish TLS + HTTP/2 keep-alive before recording latency/jitter
   let warm = await probePingOnce(activeUrl, 2500, state.tasks);
   if (warm === null && !state.aborted && PING_URLS.length > 1) {
     activeUrl = PING_URLS[1];
     warm = await probePingOnce(activeUrl, 2500, state.tasks);
   }
+  if (warm !== null && !state.aborted) {
+    await sleep(40);
+    await probePingOnce(activeUrl, 2000, state.tasks);
+  }
   const samples = [];
   let lost = 0;
   for (let i = 0; i < count; i++) {
     if (state.aborted) break;
-    const ms = await probePingOnce(activeUrl, 2000, state.tasks);
+    const ms = await probePingOnce(activeUrl, 2500, state.tasks);
     if (ms !== null) samples.push(ms);
     else lost += 1;
     if (onProgress) onProgress(i + 1, count);
-    if (i + 1 < count && !state.aborted) await sleep(55);
+    if (i + 1 < count && !state.aborted) await sleep(65);
   }
   const total = samples.length + lost;
   const lossPct = total > 0 ? Math.round((lost / total) * 100) : 100;

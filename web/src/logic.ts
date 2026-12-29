@@ -256,18 +256,20 @@ export function evaluateScenes(m: SpeedMetrics): SceneItem[] {
     },
     {
       name: "4K/投屏",
-      ok: m.down >= 50 && m.idleJitter < 18 && m.lossPct < 3,
-      warn: m.down >= 25 && m.lossPct < 10,
+      // 4K video / casting relies on sustained bandwidth and low loss; player buffers absorb moderate HTTP jitter
+      ok: m.down >= 50 && m.idleJitter < 45 && m.lossPct < 5,
+      warn: m.down >= 25 && m.lossPct < 12,
     },
     {
       name: "会议",
-      ok: m.up >= 10 && bloatOk && effDelta < 75 && m.lossPct < 3,
-      warn: m.up >= 3 && bloatOk && effDelta < 150 && m.lossPct < 8,
+      ok: m.up >= 10 && bloatOk && effDelta < 85 && m.lossPct < 3,
+      warn: m.up >= 3 && bloatOk && effDelta < 160 && m.lossPct < 8,
     },
     {
       name: "手游",
-      ok: m.down >= 5 && m.idleAvg > 0 && m.idleAvg < 60 && m.idleJitter < 12 && bloatOk && effDelta < 65 && m.lossPct === 0,
-      warn: m.down >= 2 && m.idleAvg > 0 && m.idleAvg < 120 && m.idleJitter < 22 && bloatOk && effDelta < 130 && m.lossPct < 5,
+      // Mini Program HTTP HEAD jitter includes ~5-8ms app-layer bridge noise; calibrate accordingly
+      ok: m.down >= 5 && m.idleAvg > 0 && m.idleAvg < 60 && m.idleJitter < 20 && bloatOk && effDelta < 75 && m.lossPct === 0,
+      warn: m.down >= 2 && m.idleAvg > 0 && m.idleAvg < 120 && m.idleJitter < 40 && bloatOk && effDelta < 150 && m.lossPct < 5,
     },
   ];
   return defs.map((it) => ({
