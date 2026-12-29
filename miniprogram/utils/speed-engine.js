@@ -274,25 +274,21 @@ function probePingOnce(url, timeoutMs, tracker) {
 
 async function runIdlePing(count, state, onProgress) {
   let activeUrl = PING_URLS[0];
-  // 2 warmup HEAD probes to establish TLS + HTTP/2 keep-alive before recording latency/jitter
-  let warm = await probePingOnce(activeUrl, 2500, state.tasks);
+  // 1 fast warmup HEAD probe to establish TLS + HTTP/2 keep-alive before recording latency/jitter
+  let warm = await probePingOnce(activeUrl, 2200, state.tasks);
   if (warm === null && !state.aborted && PING_URLS.length > 1) {
     activeUrl = PING_URLS[1];
-    warm = await probePingOnce(activeUrl, 2500, state.tasks);
-  }
-  if (warm !== null && !state.aborted) {
-    await sleep(40);
-    await probePingOnce(activeUrl, 2000, state.tasks);
+    warm = await probePingOnce(activeUrl, 2200, state.tasks);
   }
   const samples = [];
   let lost = 0;
   for (let i = 0; i < count; i++) {
     if (state.aborted) break;
-    const ms = await probePingOnce(activeUrl, 2500, state.tasks);
+    const ms = await probePingOnce(activeUrl, 2200, state.tasks);
     if (ms !== null) samples.push(ms);
     else lost += 1;
     if (onProgress) onProgress(i + 1, count);
-    if (i + 1 < count && !state.aborted) await sleep(65);
+    if (i + 1 < count && !state.aborted) await sleep(25);
   }
   const total = samples.length + lost;
   const lossPct = total > 0 ? Math.round((lost / total) * 100) : 100;
@@ -367,6 +363,9 @@ function runSeamlessDownload(opts, state) {
       }
     }
 
+    const estTotalMs = singleTargetMs + multiDurMs + 400;
+    let smoothDlMbps = 0;
+
     function recordDelta(delta, now) {
       if (!running || state.aborted || delta <= 0) return;
       allBytes += delta;
@@ -374,10 +373,25 @@ function runSeamlessDownload(opts, state) {
         firstByteAt = now;
         lastSliceAt = now;
         lastSliceBytes = allBytes;
+        sliding.push({ t: now, bytes: 0 });
         if (phase === 'single' && multiTimer) {
           clearTimeout(multiTimer);
           multiTimer = setTimeout(launchMultiPhase, Math.max(600, singleTargetMs));
           state.timers.push(multiTimer);
+        }
+      }
+      // Instant first live readout (~40ms after first byte) so the gauge starts moving within <0.5s
+      if (smoothDlMbps === 0 && now - firstByteAt >= 40 && allBytes >= 32768) {
+        const initSec = Math.max(0.05, (now - firstByteAt) / 1000);
+        const initMbps = +Math.min(1200, (allBytes * 8 * GOODPUT_FACTOR) / (initSec * 1e6)).toFixed(1);
+        if (initMbps > 0) {
+          smoothDlMbps = initMbps;
+          timeline.push({ phase: phase, v: smoothDlMbps });
+          if (opts.onTick) {
+            lastEmitAt = now;
+            const frac = Math.min(1, (now - startAt) / estTotalMs);
+            opts.onTick(phase, smoothDlMbps, frac, timeline);
+          }
         }
       }
       if (phase === 'single') {
@@ -544,8 +558,6 @@ function runSeamlessDownload(opts, state) {
     multiTimer = setTimeout(launchMultiPhase, singleMaxWaitMs);
     state.timers.push(multiTimer);
 
-    const estTotalMs = singleTargetMs + multiDurMs + 400;
-    let smoothDlMbps = 0;
     tickTimer = setInterval(function () {
       if (!running || state.aborted) return;
       const now = Date.now();
@@ -567,24 +579,24 @@ function runSeamlessDownload(opts, state) {
       sliding.push({ t: now, bytes: allBytes });
       while (sliding.length > 2 && now - sliding[0].t > 1200) sliding.shift();
       let liveMbps = smoothDlMbps;
-      if (allBytes > 0 && sliding.length >= 2 && now - sliding[0].t >= 140) {
+      if (allBytes > 0 && sliding.length >= 2 && now - sliding[0].t >= 100) {
         const spanSec = (now - sliding[0].t) / 1000;
         const deltaBytes = allBytes - sliding[0].bytes;
         if (deltaBytes > 0) {
           const raw = (deltaBytes * 8 * GOODPUT_FACTOR) / (spanSec * 1e6);
-          smoothDlMbps = smoothDlMbps > 0 ? +(smoothDlMbps * 0.45 + raw * 0.55).toFixed(1) : +raw.toFixed(1);
+          smoothDlMbps = smoothDlMbps > 0 ? +(smoothDlMbps * 0.4 + raw * 0.6).toFixed(1) : +raw.toFixed(1);
           liveMbps = smoothDlMbps;
         }
       }
       if (liveMbps > 0) {
         timeline.push({ phase: phase, v: liveMbps });
       }
-      if (opts.onTick && now - lastEmitAt >= 160 && liveMbps > 0) {
+      if (opts.onTick && now - lastEmitAt >= 120 && liveMbps > 0) {
         lastEmitAt = now;
         const frac = Math.min(1, (now - startAt) / estTotalMs);
         opts.onTick(phase, liveMbps, frac, timeline);
       }
-    }, 180);
+    }, 120);
     state.timers.push(tickTimer);
   });
 }
@@ -818,8 +830,8 @@ function createSpeedRunner() {
 
     const cfg =
       mode === 'precise'
-        ? { pingCount: 10, singleTargetMs: 2400, singleMaxWaitMs: 3400, multiDurMs: 5200, upMs: 5000 }
-        : { pingCount: 7, singleTargetMs: 1800, singleMaxWaitMs: 2600, multiDurMs: 3800, upMs: 4000 };
+        ? { pingCount: 8, singleTargetMs: 2400, singleMaxWaitMs: 3400, multiDurMs: 5200, upMs: 5000 }
+        : { pingCount: 5, singleTargetMs: 1800, singleMaxWaitMs: 2600, multiDurMs: 3800, upMs: 4000 };
 
     const allTimeline = [];
 

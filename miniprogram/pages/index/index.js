@@ -460,8 +460,8 @@ Page({
     this.setData({
       testing: true,
       progressPct: 5,
-      gaugeText: '--.-',
-      statusText: '[' + room + '] 正在初始化测速连接...',
+      gaugeText: '0.0',
+      statusText: '[' + room + '] 正在测延迟并启动下载...',
       waveCaption: '实时吞吐曲线（采集准备中）',
       kpi: createIdleKpi(),
       checkItems: buildLiveCheckItems('ping', {}),
