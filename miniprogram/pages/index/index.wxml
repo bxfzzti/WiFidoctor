@@ -79,7 +79,7 @@
 
       <!-- Primary Action Row -->
       <view wx:if="{{hasResult && !testing}}" class="hero-action-pair">
-        <button class="btn-share-result" loading="{{posterBusy}}" bindtap="onSharePoster">{{vm && vm.isHighScore ? '转发炫耀测速图' : '转发测速结果'}}</button>
+        <button class="btn-share-result" loading="{{posterBusy}}" bindtap="onSharePoster">转发测速结果</button>
         <button class="btn-retest-pair" bindtap="onToggleTest">再测一次</button>
       </view>
       <button wx:else class="btn-primary {{testing ? 'btn-stop' : ''}}" bindtap="onToggleTest">
