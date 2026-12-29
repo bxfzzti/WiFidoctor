@@ -57,6 +57,91 @@ function scoreToLevel(score) {
   return 'bad';
 }
 
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+  const raw = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return [];
+  const lines = [];
+  let current = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    const next = current + ch;
+    if (ctx.measureText(next).width > maxWidth && current) {
+      lines.push(current);
+      if (lines.length >= maxLines) {
+        let last = lines[maxLines - 1];
+        while (last.length > 1 && ctx.measureText(last + '…').width > maxWidth) {
+          last = last.slice(0, -1);
+        }
+        lines[maxLines - 1] = last + '…';
+        return lines;
+      }
+      current = ch;
+    } else {
+      current = next;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.slice(0, maxLines);
+}
+
+function loadCanvasLocalImage(canvas, src) {
+  return new Promise(function (resolve) {
+    let settled = false;
+    function done(img) {
+      if (settled) return;
+      settled = true;
+      resolve(img || null);
+    }
+    const timer = setTimeout(function () {
+      done(null);
+    }, 2500);
+
+    function trySrc(path, allowFallback) {
+      const img = canvas.createImage();
+      img.onload = function () {
+        clearTimeout(timer);
+        done(img);
+      };
+      img.onerror = function () {
+        if (allowFallback && wx.getImageInfo) {
+          wx.getImageInfo({
+            src: src,
+            success: function (info) {
+              if (info && info.path && info.path !== path) {
+                trySrc(info.path, false);
+              } else {
+                clearTimeout(timer);
+                done(null);
+              }
+            },
+            fail: function () {
+              clearTimeout(timer);
+              done(null);
+            },
+          });
+        } else {
+          clearTimeout(timer);
+          done(null);
+        }
+      };
+      img.src = path;
+    }
+
+    trySrc(src, true);
+  });
+}
+
 function computeHistorySummary(list) {
   if (!list || list.length < 2) return '';
   let maxDown = 0;
@@ -630,8 +715,8 @@ Page({
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    // Oscilloscope grid (always drawn so idle state looks like a live instrument)
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    // Oscilloscope grid (light WeChat theme)
+    ctx.strokeStyle = 'rgba(0,0,0,0.06)';
     ctx.lineWidth = 1;
     const gridRows = [0.25, 0.5, 0.75];
     for (let g = 0; g < gridRows.length; g++) {
@@ -643,7 +728,7 @@ Page({
 
     if (pts.length < 2) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(41,151,255,0.28)';
+      ctx.strokeStyle = 'rgba(7,193,96,0.38)';
       ctx.setLineDash([5, 5]);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -670,7 +755,7 @@ Page({
     const padY = 10;
     const usableW = Math.max(10, cssW - padX * 2);
     const usableH = Math.max(10, cssH - padY * 2);
-    const colors = { single: '#5ac8fa', multi: '#2997ff', up: '#30d158' };
+    const colors = { single: '#10aeff', multi: '#07c160', up: '#fa9d3b' };
 
     let prevPhase = '';
     for (let i = 0; i < pts.length; i++) {
@@ -683,7 +768,7 @@ Page({
         if (i > 0) ctx.stroke();
         if (i > 0 && pt.phase !== prevPhase) {
           ctx.save();
-          ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+          ctx.strokeStyle = 'rgba(0,0,0,0.14)';
           ctx.setLineDash([3, 3]);
           ctx.beginPath();
           ctx.moveTo(x, 4);
@@ -692,7 +777,7 @@ Page({
           ctx.restore();
         }
         ctx.beginPath();
-        ctx.strokeStyle = colors[pt.phase] || '#2997ff';
+        ctx.strokeStyle = colors[pt.phase] || '#07c160';
         ctx.lineWidth = 2.4;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -765,29 +850,47 @@ Page({
         }
         const canvas = res[0].node;
         const W = 750;
-        const H = 1120;
+        const H = 1240;
         canvas.width = W;
         canvas.height = H;
         const ctx = canvas.getContext('2d');
 
-        // Background
-        ctx.fillStyle = '#07090f';
+        // WeChat Light Poster Canvas Background
+        ctx.fillStyle = '#f3f5f4';
         ctx.fillRect(0, 0, W, H);
 
-        // Top subtle blue glow
-        const grad = ctx.createRadialGradient(W * 0.5, 100, 20, W * 0.5, 160, 420);
-        grad.addColorStop(0, 'rgba(41,151,255,0.22)');
-        grad.addColorStop(1, 'rgba(7,9,15,0)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, W, H);
+        // Main White Report Card
+        drawRoundedRect(ctx, 32, 32, 686, 932, 28);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#e6e8eb';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
 
-        // Header with exact timestamp
-        ctx.fillStyle = '#2997ff';
+        // Top WeChat Green Accent Strip clipped inside main card
+        ctx.save();
+        drawRoundedRect(ctx, 32, 32, 686, 932, 28);
+        ctx.clip();
+        const topGrad = ctx.createLinearGradient(32, 32, 718, 32);
+        topGrad.addColorStop(0, '#07c160');
+        topGrad.addColorStop(1, '#10aeff');
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(32, 32, 686, 10);
+        ctx.restore();
+
+        // Header Brand & Timestamp
+        ctx.beginPath();
+        ctx.arc(74, 88, 9, 0, Math.PI * 2);
+        ctx.fillStyle = '#07c160';
+        ctx.fill();
+
+        ctx.fillStyle = '#191919';
         ctx.font = 'bold 28px sans-serif';
-        ctx.fillText('路由WiFi测速工具 · 网络测速结果', 52, 78);
-        ctx.fillStyle = '#a1a1a6';
+        ctx.fillText('路由WiFi测速工具 · 网络测速报告', 94, 98);
+
+        ctx.fillStyle = '#666666';
         ctx.font = '22px sans-serif';
-        ctx.fillText('实测时间：' + testedAt + '   |   位置：' + m.room, 52, 118);
+        ctx.fillText('实测时间：' + testedAt + '   |   位置：' + m.room, 64, 138);
 
         let envLine = '宽带套餐：' + self.data.currentPlan;
         if (wifi.bandLabel) {
@@ -796,84 +899,206 @@ Page({
         } else if (wifi.networkType) {
           envLine += '   |   联网：' + String(wifi.networkType).toUpperCase();
         }
-        ctx.fillStyle = '#8e8e93';
+        ctx.fillStyle = '#888888';
         ctx.font = '21px sans-serif';
-        ctx.fillText(envLine.slice(0, 40), 52, 152);
+        ctx.fillText(envLine.slice(0, 38), 64, 172);
 
-        // Health Score (measured dynamically so 100 never overlaps "/ 100")
+        // Subtle Divider
+        ctx.strokeStyle = '#f0f1f3';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(64, 196);
+        ctx.lineTo(686, 196);
+        ctx.stroke();
+
+        // Overall Score Hero (measured dynamically so 100 never overlaps "/ 100")
+        const scoreColor = vm.score >= 80 ? '#07c160' : vm.score >= 55 ? '#e68a00' : '#fa5151';
         const scoreStr = String(vm.score);
-        ctx.fillStyle = vm.score >= 80 ? '#30d158' : vm.score >= 55 ? '#ff9f0a' : '#ff453a';
-        ctx.font = 'bold 116px sans-serif';
-        ctx.fillText(scoreStr, 52, 286);
+        ctx.fillStyle = scoreColor;
+        ctx.font = 'bold 112px sans-serif';
+        ctx.fillText(scoreStr, 64, 312);
         const sw = ctx.measureText(scoreStr).width;
-        ctx.fillStyle = '#8e8e93';
-        ctx.font = 'bold 30px sans-serif';
-        ctx.fillText('/ 100 综合评分', 52 + sw + 16, 280);
+        ctx.fillStyle = '#888888';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.fillText('/ 100 综合评分', 64 + sw + 16, 306);
 
-        ctx.fillStyle = '#f5f5f7';
-        ctx.font = 'bold 29px sans-serif';
-        ctx.fillText('Bufferbloat ' + vm.grade.letter + ' 级   ·   ' + vm.verdict.lamp, 52, 344);
+        // Status Pills
+        const gradeBg =
+          vm.grade.level === 'good'
+            ? 'rgba(7,193,96,0.12)'
+            : vm.grade.level === 'warn'
+              ? 'rgba(250,157,59,0.15)'
+              : 'rgba(250,81,81,0.12)';
+        const gradeFg =
+          vm.grade.level === 'good' ? '#06ad56' : vm.grade.level === 'warn' ? '#d97706' : '#e03e3e';
+        const pill1 = 'Bufferbloat ' + vm.grade.letter + ' 级';
+        const pill2 = vm.verdict.lamp || '已完成';
 
-        // 4 Metric Boxes
+        ctx.font = 'bold 23px sans-serif';
+        const p1w = ctx.measureText(pill1).width + 32;
+        drawRoundedRect(ctx, 64, 336, p1w, 42, 21);
+        ctx.fillStyle = gradeBg;
+        ctx.fill();
+        ctx.fillStyle = gradeFg;
+        ctx.fillText(pill1, 80, 365);
+
+        const vBg =
+          vm.verdict.level === 'good'
+            ? 'rgba(7,193,96,0.12)'
+            : vm.verdict.level === 'warn'
+              ? 'rgba(250,157,59,0.15)'
+              : 'rgba(250,81,81,0.12)';
+        const vFg =
+          vm.verdict.level === 'good' ? '#06ad56' : vm.verdict.level === 'warn' ? '#d97706' : '#e03e3e';
+        const p2w = ctx.measureText(pill2).width + 32;
+        drawRoundedRect(ctx, 64 + p1w + 14, 336, p2w, 42, 21);
+        ctx.fillStyle = vBg;
+        ctx.fill();
+        ctx.fillStyle = vFg;
+        ctx.fillText(pill2, 80 + p1w + 14, 365);
+
+        // 4 Metric Boxes (WeChat Light Cards)
         const boxes = [
-          { label: '国内 8 路下载', val: m.down + ' Mbps', sub: '单线程 ' + m.singleDown + 'M (' + m.singleRatio + '%)' },
-          { label: '国内并发上传', val: m.up + ' Mbps', sub: '上传负载 +' + m.ulLoadedDelta + ' ms' },
-          { label: '空闲延迟 / 抖动', val: m.idleAvg + ' ms', sub: '抖动 ' + m.idleJitter + ' ms · 丢包 ' + m.lossPct + '%' },
-          { label: '高负载延迟增幅', val: m.loadedTimedOut ? '超时' : '+' + m.worstLoadDelta + ' ms', sub: '下载 +' + m.dlLoadedDelta + ' ms' },
+          {
+            label: '国内 8 路下载',
+            val: m.down + ' Mbps',
+            sub: '单线程 ' + m.singleDown + 'M (' + m.singleRatio + '%)',
+            valColor: '#191919',
+          },
+          {
+            label: '国内并发上传',
+            val: m.up + ' Mbps',
+            sub: '上传负载 +' + m.ulLoadedDelta + ' ms',
+            valColor: '#191919',
+          },
+          {
+            label: '空闲延迟 / 抖动',
+            val: m.idleAvg + ' ms',
+            sub: '抖动 ' + m.idleJitter + ' ms · 丢包 ' + m.lossPct + '%',
+            valColor: '#191919',
+          },
+          {
+            label: '高负载延迟增幅',
+            val: m.loadedTimedOut ? '超时' : '+' + m.worstLoadDelta + ' ms',
+            sub: '下载负载 +' + m.dlLoadedDelta + ' ms',
+            valColor: gradeFg,
+          },
         ];
         for (let i = 0; i < boxes.length; i++) {
           const col = i % 2;
           const row = Math.floor(i / 2);
-          const bx = 52 + col * 332;
-          const by = 392 + row * 174;
-          ctx.fillStyle = 'rgba(255,255,255,0.06)';
-          ctx.fillRect(bx, by, 314, 152);
-          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+          const bx = 64 + col * 322;
+          const by = 404 + row * 172;
+          drawRoundedRect(ctx, bx, by, 300, 152, 18);
+          ctx.fillStyle = '#f7f8fa';
+          ctx.fill();
+          ctx.strokeStyle = '#eceef1';
           ctx.lineWidth = 1.5;
-          ctx.strokeRect(bx, by, 314, 152);
-          ctx.fillStyle = '#8e8e93';
-          ctx.font = '22px sans-serif';
-          ctx.fillText(boxes[i].label, bx + 24, by + 44);
-          ctx.fillStyle = '#ffffff';
-          ctx.font = 'bold 40px sans-serif';
-          ctx.fillText(boxes[i].val, bx + 24, by + 98);
-          ctx.fillStyle = '#aeaeb2';
+          ctx.stroke();
+
+          ctx.fillStyle = '#888888';
+          ctx.font = '21px sans-serif';
+          ctx.fillText(boxes[i].label, bx + 22, by + 42);
+          ctx.fillStyle = boxes[i].valColor;
+          ctx.font = 'bold 38px sans-serif';
+          ctx.fillText(boxes[i].val, bx + 22, by + 96);
+          ctx.fillStyle = '#666666';
           ctx.font = '20px sans-serif';
-          ctx.fillText(boxes[i].sub, bx + 24, by + 132);
+          ctx.fillText(boxes[i].sub, bx + 22, by + 130);
         }
 
-        // Verdict & Next Action
+        // Verdict & Actionable Next Step
+        drawRoundedRect(ctx, 64, 766, 6, 26, 3);
+        ctx.fillStyle = scoreColor;
+        ctx.fill();
+
+        ctx.fillStyle = '#191919';
+        ctx.font = 'bold 26px sans-serif';
+        ctx.fillText('核心定界结论', 82, 788);
+
+        ctx.fillStyle = '#333333';
+        ctx.font = '23px sans-serif';
+        const headLines = wrapCanvasText(ctx, vm.verdict.head || '', 620, 2);
+        for (let hl = 0; hl < headLines.length; hl++) {
+          ctx.fillText(headLines[hl], 64, 826 + hl * 34);
+        }
+
+        // Action Tip Box
+        const step0 = vm.verdict.steps && vm.verdict.steps[0] ? vm.verdict.steps[0] : '建议结合路由器调优指南逐项复测。';
+        drawRoundedRect(ctx, 64, 876, 622, 68, 14);
+        ctx.fillStyle = 'rgba(7,193,96,0.08)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(7,193,96,0.22)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = '#067a3e';
+        ctx.font = '21px sans-serif';
+        const stepLines = wrapCanvasText(ctx, '排查建议：' + step0, 586, 2);
+        const stepBaseY = stepLines.length > 1 ? 904 : 918;
+        for (let sl = 0; sl < stepLines.length; sl++) {
+          ctx.fillText(stepLines[sl], 82, stepBaseY + sl * 28);
+        }
+
+        // Bottom Standalone Mini Program Code Card (WeChat Official QR)
+        drawRoundedRect(ctx, 32, 986, 686, 222, 28);
         ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 28px sans-serif';
-        ctx.fillText('核心定界结论', 52, 798);
-        ctx.fillStyle = '#d1d1d6';
-        ctx.font = '24px sans-serif';
-        const headText = vm.verdict.head || '';
-        ctx.fillText(headText.slice(0, 26), 52, 842);
-        if (headText.length > 26) ctx.fillText(headText.slice(26, 54), 52, 880);
+        ctx.fill();
+        ctx.strokeStyle = '#e6e8eb';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
 
-        const step0 = vm.verdict.steps && vm.verdict.steps[0] ? vm.verdict.steps[0] : '';
-        ctx.fillStyle = '#8cc9ff';
-        ctx.font = '22px sans-serif';
-        ctx.fillText('排查建议：' + step0.slice(0, 26), 52, 936);
-        if (step0.length > 26) ctx.fillText(step0.slice(26, 56), 52, 972);
+        // Left Text Block
+        drawRoundedRect(ctx, 64, 1020, 124, 34, 17);
+        ctx.fillStyle = 'rgba(7,193,96,0.12)';
+        ctx.fill();
+        ctx.fillStyle = '#07c160';
+        ctx.font = 'bold 19px sans-serif';
+        ctx.fillText('微信小程序', 78, 1044);
 
-        ctx.fillStyle = '#636366';
-        ctx.font = '20px sans-serif';
-        ctx.fillText('路由WiFi测速工具 · 真实应用层测速与网络分析', 52, 1068);
+        ctx.fillStyle = '#191919';
+        ctx.font = 'bold 30px sans-serif';
+        ctx.fillText('路由WiFi测速工具', 64, 1094);
 
-        wx.canvasToTempFilePath({
-          canvas: canvas,
-          fileType: 'png',
-          destWidth: W,
-          destHeight: H,
-          success: function (out) {
-            onReady(out.tempFilePath, finishBusy);
-          },
-          fail: function () {
-            finishBusy();
-            wx.showToast({ title: '图片生成失败，请重试', icon: 'none' });
-          },
+        ctx.fillStyle = '#07c160';
+        ctx.font = 'bold 23px sans-serif';
+        ctx.fillText('长按识别小程序码 · 免费测我家网速', 64, 1134);
+
+        ctx.fillStyle = '#888888';
+        ctx.font = '19px sans-serif';
+        ctx.fillText('真实带宽 · 2.4G/5G 频段 · 满载延迟定界', 64, 1170);
+
+        // Right Official Mini Program Code Container (White Quiet Zone)
+        drawRoundedRect(ctx, 508, 1006, 182, 182, 20);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#eceef1';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        loadCanvasLocalImage(canvas, '/assets/wxacode.jpg').then(function (qrImg) {
+          if (qrImg) {
+            ctx.drawImage(qrImg, 517, 1015, 164, 164);
+          } else {
+            ctx.fillStyle = '#999999';
+            ctx.font = '20px sans-serif';
+            ctx.fillText('微信搜一搜', 548, 1090);
+            ctx.fillText('路由WiFi测速', 536, 1120);
+          }
+
+          wx.canvasToTempFilePath({
+            canvas: canvas,
+            fileType: 'png',
+            destWidth: W,
+            destHeight: H,
+            success: function (out) {
+              onReady(out.tempFilePath, finishBusy);
+            },
+            fail: function () {
+              finishBusy();
+              wx.showToast({ title: '图片生成失败，请重试', icon: 'none' });
+            },
+          });
         });
       });
   },
