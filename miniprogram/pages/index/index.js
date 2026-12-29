@@ -244,6 +244,7 @@ Page({
     moreOpen: false,
     posterBusy: false,
     gaugeText: '0.0',
+    gaugeUnit: 'Mbps',
     statusText: '点一下，测清真实下载、单线程、上传与 Bufferbloat 延迟',
     progressPct: 0,
     waveCaption: '实时吞吐曲线 · 点击开始测速后绘制',
@@ -443,6 +444,7 @@ Page({
       }
       this.setData({
         testing: false,
+        gaugeUnit: 'Mbps',
         statusText: '已手动停止测速，可随时重新开始',
       });
       return;
@@ -460,8 +462,9 @@ Page({
     this.setData({
       testing: true,
       progressPct: 5,
-      gaugeText: '0.0',
-      statusText: '[' + room + '] 正在测延迟并启动下载...',
+      gaugeText: '...',
+      gaugeUnit: 'ms',
+      statusText: '[' + room + '] 正在连通测速节点...',
       waveCaption: '实时吞吐曲线（采集准备中）',
       kpi: createIdleKpi(),
       checkItems: buildLiveCheckItems('ping', {}),
@@ -535,8 +538,12 @@ Page({
             }
             patch.kpi = nextKpi;
           }
-          if (ev.stage !== 'ping' && Number(ev.liveMbps) > 0) {
+          if (ev.stage === 'ping' && Number(ev.liveMs) > 0) {
+            patch.gaugeText = Number(ev.liveMs).toFixed(0);
+            patch.gaugeUnit = 'ms';
+          } else if (ev.stage !== 'ping' && Number(ev.liveMbps) > 0) {
             patch.gaugeText = Number(ev.liveMbps).toFixed(1);
+            patch.gaugeUnit = 'Mbps';
             patch.waveCaption =
               ev.stage === 'single'
                 ? '单流下载 ' + ev.liveMbps + ' Mbps'
@@ -604,6 +611,7 @@ Page({
         self._runner = null;
         self.setData({
           testing: false,
+          gaugeUnit: 'Mbps',
           statusText: '测速异常中断，请检查网络或确认小程序合法域名已配置',
         });
       });
@@ -666,6 +674,7 @@ Page({
       hasResult: true,
       progressPct: 100,
       gaugeText: Number(m.down || 0).toFixed(1),
+      gaugeUnit: 'Mbps',
       statusText: statusText,
       waveCaption: '双标尺峰值：下行 ' + dlPeak + 'M / 上行 ' + ulPeak + 'M',
       wifi24Banner: wifi24Banner,

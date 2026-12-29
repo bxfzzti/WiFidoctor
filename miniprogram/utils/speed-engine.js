@@ -280,6 +280,9 @@ async function runIdlePing(count, state, onProgress) {
     activeUrl = PING_URLS[1];
     warm = await probePingOnce(activeUrl, 2200, state.tasks);
   }
+  if (warm !== null && onProgress) {
+    onProgress(0, count, warm);
+  }
   const samples = [];
   let lost = 0;
   for (let i = 0; i < count; i++) {
@@ -287,7 +290,7 @@ async function runIdlePing(count, state, onProgress) {
     const ms = await probePingOnce(activeUrl, 2200, state.tasks);
     if (ms !== null) samples.push(ms);
     else lost += 1;
-    if (onProgress) onProgress(i + 1, count);
+    if (onProgress) onProgress(i + 1, count, ms !== null ? ms : warm);
     if (i + 1 < count && !state.aborted) await sleep(25);
   }
   const total = samples.length + lost;
@@ -838,13 +841,17 @@ function createSpeedRunner() {
     // Fire region/ISP lookup in background (never blocks measurement)
     const metaPromise = fetchNetworkMeta();
 
-    onUpdate({ stage: 'ping', pct: 8, liveMbps: 0, label: '第 1/4 步：测量国内边缘空闲延迟与丢包...', timeline: allTimeline });
-    const pingRes = await runIdlePing(cfg.pingCount, state, function (done, total) {
+    onUpdate({ stage: 'ping', pct: 8, liveMbps: 0, liveMs: 0, label: '第 1/4 步：测量国内边缘空闲延迟与丢包...', timeline: allTimeline });
+    const pingRes = await runIdlePing(cfg.pingCount, state, function (done, total, lastMs) {
       onUpdate({
         stage: 'ping',
         pct: 8 + Math.round((done / total) * 14),
         liveMbps: 0,
-        label: '第 1/4 步：测量空闲延迟 (' + done + '/' + total + ')...',
+        liveMs: lastMs || 0,
+        label:
+          done === 0
+            ? '第 1/4 步：已连通国内节点，开始测延迟...'
+            : '第 1/4 步：测量空闲延迟 (' + done + '/' + total + ')...',
         timeline: allTimeline,
       });
     });

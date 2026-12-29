@@ -48,7 +48,7 @@
       <view class="gauge-box">
         <view class="gauge-row">
           <text class="gauge-num {{!testing && !hasResult ? 'gauge-idle' : ''}}">{{gaugeText}}</text>
-          <text class="gauge-unit">Mbps</text>
+          <text class="gauge-unit">{{gaugeUnit}}</text>
         </view>
         <text class="gauge-sub">{{statusText}}</text>
       </view>
