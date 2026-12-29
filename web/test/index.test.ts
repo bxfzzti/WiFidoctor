@@ -123,9 +123,11 @@ describe("WiFidoctor pure diagnostic logic (src/logic.ts)", () => {
     expect(lowVerdict.head).not.toContain("Bufferbloat");
   });
 
-  it("aligns calcGrade D (60ms) with interpret bloat verdict threshold", () => {
-    expect(calcGrade(65, false).letter).toBe("D");
-    const m = makeMetrics({ worstLoadDelta: 65, ulLoadedDelta: 65, dlLoadedDelta: 15 });
+  it("aligns Waveform official Bufferbloat grades (B <=60ms, C <=200ms) with severe bloat verdict", () => {
+    expect(calcGrade(52.8, false).letter).toBe("B");
+    expect(calcGrade(65, false).letter).toBe("C");
+    expect(calcGrade(250, false).letter).toBe("D");
+    const m = makeMetrics({ worstLoadDelta: 95, ulLoadedDelta: 95, dlLoadedDelta: 15 });
     expect(interpret(m, { isMobile: true, currentPlan: "不确定" }).tag).toBe("bloat");
   });
 
@@ -150,9 +152,12 @@ describe("WiFidoctor pure diagnostic logic (src/logic.ts)", () => {
     expect(v.desc).toContain("受系统分流规则影响");
   });
 
-  it("flags single-stream collapse when multi-stream is high but single-stream ratio < 35%", () => {
-    const m = makeMetrics({ down: 480, singleDown: 120, singleRatio: 25, up: 45 });
-    expect(interpret(m, { isMobile: false, currentPlan: "不确定" }).tag).toBe("single_drop");
+  it("flags true single-stream collapse (<100 Mbps & <35%) without false-flagging fast 240M single streams", () => {
+    const collapsed = makeMetrics({ down: 480, singleDown: 70, singleRatio: 15, up: 45 });
+    expect(interpret(collapsed, { isMobile: false, currentPlan: "不确定" }).tag).toBe("single_drop");
+
+    const fastGigabit = makeMetrics({ down: 743, singleDown: 242, singleRatio: 33, up: 51 });
+    expect(interpret(fastGigabit, { isMobile: true, currentPlan: "不确定" }).tag).toBe("ok");
   });
 });
 

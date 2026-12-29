@@ -79,7 +79,7 @@
 
       <!-- Primary Action Row -->
       <view wx:if="{{hasResult && !testing}}" class="hero-action-pair">
-        <button class="btn-share-result" loading="{{posterBusy}}" bindtap="onSharePoster">转发测速结果</button>
+        <button class="btn-share-result" loading="{{posterBusy}}" bindtap="onSharePoster">{{vm && vm.isHighScore ? '转发炫耀测速图' : '转发测速结果'}}</button>
         <button class="btn-retest-pair" bindtap="onToggleTest">再测一次</button>
       </view>
       <button wx:else class="btn-primary {{testing ? 'btn-stop' : ''}}" bindtap="onToggleTest">
@@ -139,12 +139,17 @@
       </view>
     </view>
 
-    <!-- Card 2B: Diagnostic Verdict & AI Tuning Handoff (replaces checklist on completion) -->
+    <!-- Card 2B: Dual-Funnel Verdict Card (High-Score Brag vs Low-Score AI Repair) -->
     <view wx:if="{{hasResult && vm && !testing}}" class="glass-card verdict-card bd-{{vm.verdict.level}}">
       <view class="badge-row">
-        <text class="tag-pill st-{{vm.verdict.level}}">{{vm.verdict.lamp}}</text>
-        <text class="tag-pill st-{{vm.scoreLevel}}">综合评分 {{vm.score}}</text>
-        <text class="tag-pill st-{{vm.grade.level}}">Bufferbloat {{vm.grade.letter}}</text>
+        <text class="rank-pill rk-{{vm.rank.level}}">{{vm.rank.title}}</text>
+        <text class="tag-pill st-{{vm.scoreLevel}}">{{vm.score}} 分</text>
+        <text class="tag-pill st-{{vm.rank.level}}">击败全国 {{vm.beatPct}}%</text>
+        <text wx:if="{{vm.regionLabel}}" class="tag-pill tag-region">{{vm.regionLabel}}</text>
+      </view>
+
+      <view wx:if="{{vm.isHighScore && vm.movieSec > 0}}" class="brag-banner">
+        <text class="brag-txt">下载 1GB 高清电影仅需 {{vm.movieSec}} 秒 · 满载排队 {{vm.grade.letter}} 级</text>
       </view>
 
       <!-- 4 Scene Badges -->
@@ -169,15 +174,15 @@
         </view>
       </view>
 
-      <!-- AI Handoff inside Verdict Card (Side-by-side equal peers: Chat AI | AI Agent) -->
-      <view class="ai-handoff-wrap">
-        <text class="ai-kicker">复制测速数据，交给 AI 排查</text>
+      <!-- Dual-Funnel AI Handoff: Prominent CTA on low score/fault; subtle secondary entry on high score -->
+      <view class="ai-handoff-wrap {{vm.isHighScore ? 'ai-handoff-subtle' : 'ai-handoff-focus'}}">
+        <text class="ai-kicker">{{vm.isHighScore ? '想查个别房间或内网？可复制数据给 AI 深查' : '网络有提速空间：复制实测数据交给 AI 一键出调优方案，修完复测冲王者'}}</text>
         <view class="ai-pair-row">
-          <button class="btn-ai-chat" bindtap="onCopyChatReport">复制给对话 AI</button>
-          <button class="btn-ai-agent" bindtap="onCopyAgentReport">AI Agent 排查指令</button>
+          <button class="{{vm.isHighScore ? 'btn-tool-ghost' : 'btn-ai-chat'}}" bindtap="onCopyChatReport">{{vm.isHighScore ? '复制给对话 AI' : '复制给 AI 帮我修'}}</button>
+          <button class="{{vm.isHighScore ? 'btn-tool-ghost' : 'btn-ai-agent'}}" bindtap="onCopyAgentReport">AI Agent 排查指令</button>
         </view>
         <view class="tool-sub-row">
-          <button class="btn-tool-ghost" loading="{{posterBusy}}" bindtap="onSavePoster">保存结果图</button>
+          <button class="btn-tool-ghost" loading="{{posterBusy}}" bindtap="onSavePoster">保存高清结果图</button>
           <button class="btn-tool-ghost" data-tab="router" bindtap="onSwitchTab">路由器调优指南</button>
         </view>
       </view>

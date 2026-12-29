@@ -33,7 +33,7 @@ function makeMetrics(overrides) {
   );
 }
 
-test('synced miniprogram/utils/logic.js passes all critical diagnostic boundaries', () => {
+test('synced miniprogram/utils/logic.js passes all critical diagnostic & scoring boundaries', () => {
   const offline = makeMetrics({ down: 0, up: 0, lossPct: 100, loadedTimedOut: true });
   assert.equal(logic.calcScore(offline, 1000), 0);
   assert.equal(logic.interpret(offline, { isMobile: true, currentPlan: '不确定' }).tag, 'blocked');
@@ -42,9 +42,48 @@ test('synced miniprogram/utils/logic.js passes all critical diagnostic boundarie
     true
   );
 
-  const timeoutGrade = logic.calcGrade(0, true);
-  assert.equal(timeoutGrade.letter, 'F');
-  assert.equal(timeoutGrade.level, 'bad');
+  // Waveform official grade thresholds
+  assert.equal(logic.calcGrade(4, false).letter, 'A+');
+  assert.equal(logic.calcGrade(25, false).letter, 'A');
+  assert.equal(logic.calcGrade(52.8, false).letter, 'B');
+  assert.equal(logic.calcGrade(150, false).letter, 'C');
+  assert.equal(logic.calcGrade(320, false).letter, 'D');
+  assert.equal(logic.calcGrade(500, false).letter, 'F');
+  assert.equal(logic.calcGrade(0, true).letter, 'F');
+
+  // Real user gigabit Wi-Fi test case (743M down / 51.5M up / 16.2ms idle / +52.8ms dl / +12ms ul / 242.8M single)
+  // Must score >= 95 ("网速王者"), NEVER false-flag single_drop, and pass all 4 scenes cleanly
+  const gigabitReal = makeMetrics({
+    down: 743.1,
+    singleDown: 242.8,
+    singleRatio: 33,
+    up: 51.5,
+    idleAvg: 16.2,
+    idleJitter: 1.6,
+    dlLoadedDelta: 52.8,
+    ulLoadedDelta: 12.0,
+    worstLoadDelta: 52.8,
+    loadedDelta: 52.8,
+    lossPct: 0,
+  });
+  const gScore = logic.calcScore(gigabitReal, 0);
+  assert.ok(gScore >= 95, 'Real 743M/51M gigabit Wi-Fi should score >= 95, got ' + gScore);
+  assert.equal(logic.getRankInfo(gScore).title, '网速王者');
+  assert.equal(logic.interpret(gigabitReal, { isMobile: true, currentPlan: '不确定' }).tag, 'ok');
+  assert.equal(
+    logic.evaluateScenes(gigabitReal).every((s) => s.level === 'good'),
+    true
+  );
+  assert.ok(logic.calcBeatPct(743.1) >= 97);
+  assert.equal(logic.calcMovieSeconds(743.1, 1), 11);
+
+  // Zero score inversion: 743M must strictly outscore 120M
+  const plain120 = makeMetrics({ down: 120, singleDown: 105, singleRatio: 88, up: 30, dlLoadedDelta: 10, ulLoadedDelta: 10 });
+  assert.ok(gScore > logic.calcScore(plain120, 0), '743M must strictly outscore 120M');
+
+  // True single-stream drop (<100M & <35%) still triggers properly
+  const realSingleDrop = makeMetrics({ down: 300, singleDown: 65, singleRatio: 22, up: 40 });
+  assert.equal(logic.interpret(realSingleDrop, { isMobile: true, currentPlan: '不确定' }).tag, 'single_drop');
 
   const highPing = makeMetrics({ idleAvg: 280 });
   const gaming = logic.evaluateScenes(highPing).find((s) => s.name === '手游');
@@ -68,6 +107,23 @@ test('synced miniprogram/utils/logic.js passes all critical diagnostic boundarie
   );
 });
 
+test('speed engine precision helpers: median latency, trimmed throughput & 512KB ASCII upload payload', () => {
+  // Single 180ms Wi-Fi scan spike must not corrupt median latency
+  const st = engine.calcStats([14, 15, 16, 15, 180, 14, 16]);
+  assert.equal(st.median, 15);
+  assert.equal(st.avg, 15);
+
+  // Trimmed mean drops slow-start dip & burst spike
+  const trimmed = engine.calcTrimmedThroughput([120, 480, 505, 510, 495, 500, 920]);
+  assert.ok(trimmed >= 485 && trimmed <= 515, 'Trimmed throughput should stabilize near 500, got ' + trimmed);
+
+  // Upload payload must be exact 512KB pure printable ASCII string
+  const payload = engine.getUploadPayload();
+  assert.equal(typeof payload, 'string');
+  assert.equal(Buffer.byteLength(payload, 'utf8'), 512 * 1024);
+  assert.equal(payload.length, 512 * 1024);
+});
+
 test('parseWifiFrequency distinguishes 2.4GHz, 5GHz, and 6GHz cleanly', () => {
   assert.equal(engine.parseWifiFrequency(2437).is24G, true);
   assert.equal(engine.parseWifiFrequency(2437).band, '2.4G');
@@ -77,7 +133,8 @@ test('parseWifiFrequency distinguishes 2.4GHz, 5GHz, and 6GHz cleanly', () => {
 });
 
 test('endpoints & router guide have valid HTTPS URLs and zero external URLs in copied report', () => {
-  assert.ok(endpoints.LEGAL_DOMAINS.request.length >= 2);
+  assert.ok(endpoints.LEGAL_DOMAINS.request.includes('https://speed-api.dayai.vip'));
+  assert.ok(endpoints.LEGAL_DOMAINS.request.length >= 3);
   assert.ok(endpoints.LEGAL_DOMAINS.downloadFile.length >= 3);
   assert.equal(endpoints.DL_POOL.length, 8);
   for (const item of endpoints.DL_POOL) {
