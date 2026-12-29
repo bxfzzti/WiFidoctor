@@ -35,10 +35,15 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_samples_down ON speed_samples(down);
   CREATE INDEX IF NOT EXISTS idx_samples_prov_down ON speed_samples(province, down);
 `);
+try {
+  db.exec(`ALTER TABLE speed_samples ADD COLUMN diag TEXT NOT NULL DEFAULT ''`);
+} catch {
+  // Column already exists
+}
 
 const insertSampleStmt = db.prepare(`
-  INSERT INTO speed_samples (ts, province, city, isp, down, single_down, up, idle_avg, loaded_delta, score)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO speed_samples (ts, province, city, isp, down, single_down, up, idle_avg, loaded_delta, score, diag)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
 const countAllStmt = db.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN down <= ? THEN 1 ELSE 0 END) AS below FROM speed_samples`);
 const countProvStmt = db.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN down <= ? THEN 1 ELSE 0 END) AS below FROM speed_samples WHERE province = ?`);
@@ -103,28 +108,62 @@ async function lookupIpRegion(ip) {
   }
 
   let data = { province: '', city: '', isp: '', regionLabel: '' };
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 1400);
+  // Primary fast domestic lookup: pconline (GB18030 JSON, ~50ms from Beijing)
   try {
-    const resp = await fetch(
-      `https://ip.useragentinfo.com/json?ip=${encodeURIComponent(ip)}`,
-      { signal: ctrl.signal, headers: { 'User-Agent': 'WiFiSpeedAPI/1.0' } }
-    );
-    if (resp.ok) {
-      const j = await resp.json();
-      const prov = cleanRegionName(j.province || '');
-      const city = cleanRegionName(j.city || '');
-      const isp = normalizeIsp(j.isp || '');
-      const labelParts = [];
-      if (prov) labelParts.push(prov);
-      else if (city) labelParts.push(city);
-      if (isp) labelParts.push(isp);
-      data = { province: prov, city, isp, regionLabel: labelParts.join(' · ') };
+    const ctrl1 = new AbortController();
+    const timer1 = setTimeout(() => ctrl1.abort(), 1400);
+    try {
+      const resp1 = await fetch(
+        `https://whois.pconline.com.cn/ipJson.jsp?ip=${encodeURIComponent(ip)}&json=true`,
+        { signal: ctrl1.signal, headers: { 'User-Agent': 'WiFiSpeedAPI/1.0' } }
+      );
+      if (resp1.ok) {
+        const buf = await resp1.arrayBuffer();
+        const text = new TextDecoder('gb18030').decode(buf).trim();
+        const j = JSON.parse(text);
+        const prov = cleanRegionName(j.pro || '');
+        const city = cleanRegionName(j.city || '');
+        const isp = normalizeIsp(j.addr || '');
+        const labelParts = [];
+        if (prov) labelParts.push(prov);
+        else if (city) labelParts.push(city);
+        if (isp) labelParts.push(isp);
+        if (labelParts.length > 0) {
+          data = { province: prov, city, isp, regionLabel: labelParts.join(' · ') };
+        }
+      }
+    } finally {
+      clearTimeout(timer1);
     }
   } catch {
-    // Fallback gracefully to empty metadata without blocking speedtest
-  } finally {
-    clearTimeout(timer);
+    // Fall through to secondary lookup
+  }
+
+  // Secondary fallback: ip.useragentinfo.com
+  if (!data.regionLabel) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1400);
+    try {
+      const resp = await fetch(
+        `https://ip.useragentinfo.com/json?ip=${encodeURIComponent(ip)}`,
+        { signal: ctrl.signal, headers: { 'User-Agent': 'WiFiSpeedAPI/1.0' } }
+      );
+      if (resp.ok) {
+        const j = await resp.json();
+        const prov = cleanRegionName(j.province || '');
+        const city = cleanRegionName(j.city || '');
+        const isp = normalizeIsp(j.isp || '');
+        const labelParts = [];
+        if (prov) labelParts.push(prov);
+        else if (city) labelParts.push(city);
+        if (isp) labelParts.push(isp);
+        data = { province: prov, city, isp, regionLabel: labelParts.join(' · ') };
+      }
+    } catch {
+      // Fallback gracefully to empty metadata without blocking speedtest
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   if (metaCache.size > 5000) metaCache.clear();
@@ -217,7 +256,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/upload' && method === 'POST') {
-    if (!allowRate(ip, 'upload', 240)) {
+    if (!allowRate(ip, 'upload', 1200)) {
       sendJson(res, 429, { ok: false, error: 'rate_limited' });
       return;
     }
@@ -274,6 +313,7 @@ const server = http.createServer(async (req, res) => {
         const idleAvg = Math.max(0, Math.min(5000, Number(body.idleAvg) || 0));
         const loadedDelta = Math.max(0, Math.min(5000, Number(body.loadedDelta) || 0));
         const score = Math.max(0, Math.min(100, Math.round(Number(body.score) || 0)));
+        const diag = typeof body.diag === 'string' ? body.diag.slice(0, 160) : '';
 
         const region = await lookupIpRegion(ip);
         if (down > 0) {
@@ -287,7 +327,8 @@ const server = http.createServer(async (req, res) => {
             up,
             idleAvg,
             loadedDelta,
-            score
+            score,
+            diag
           );
         }
 

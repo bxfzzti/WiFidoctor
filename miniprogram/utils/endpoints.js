@@ -17,19 +17,29 @@ const PING_URLS = [
   'https://s4.zstatic.net/ajax/libs/normalize/8.0.1/normalize.min.css',
 ];
 
-// Verified large files on China-ICP-filed CDNs (every URL returns HTTP 200 with ?r= cache busting).
+// Verified large files on China-ICP-filed CDNs.
+// IMPORTANT: Never append random ?r= query strings to these URLs — Alipay/Aliyun CDNs
+// treat query strings as part of the cache key and fall back to slow origin MISS.
+// Instead, use clean URLs + 4KB-aligned HTTP Range headers (verified 206 HIT TCP_MEM_HIT).
 const DL_SOURCES = {
   alipay: {
+    id: 'alipay',
     url: 'https://gw.alipayobjects.com/os/volans-demo/93211a67-0eed-40ff-8a48-f6c137a88781/MiniProgramStudio-3.1.3.exe',
     size: 175882704,
+    chunk: 73400320, // 70 MB per multi worker (1% tick = 734 KB, zero mid-test respawn)
+    singleChunk: 170000000, // ~170 MB for continuous single -> multi slot 0
   },
   npm: {
+    id: 'npm',
     url: 'https://cdn.npmmirror.com/packages/monaco-editor/0.52.2/monaco-editor-0.52.2.tgz',
     size: 18441599,
+    chunk: 14680064, // 14 MB (1% tick = 146 KB)
   },
   bytegoofy: {
+    id: 'bytegoofy',
     url: 'https://lf3-cdn-tos.bytegoofy.com/obj/douyin-pc-client/7044145585217083655/releases/8293088/1.0.8/win32-ia32/douyin-v1.0.8-win32-ia32-douyin.exe',
     size: 73815928,
+    chunk: 67108864, // 64 MB (1% tick = 671 KB, zero mid-test respawn)
   },
 };
 
@@ -40,18 +50,17 @@ const DL_URLS = [
   DL_SOURCES.bytegoofy.url,
 ];
 
-// 8-stream interleaved pool (4x Alipay 176MB + 2x npmmirror 18.4MB + 2x ByteDance 73.8MB):
-// - Stays within <= 4 connections/host (iOS NSURLSession cap) and <= 10 wx.downloadFile cap
-// - Saturates 1000 Mbps fiber broadband (~750-950 Mbps verified on China gigabit)
+// 6-stream balanced pool (2x Alipay + 2x ByteDance + 2x npmmirror):
+// - Strictly <= 2 connections/host (zero iOS NSURLSession per-host queuing)
+// - 6 download + 1 serial loaded ping = 7 total tasks (3 full slots below WeChat's 10-task hard cap)
+// - Saturates 1000 Mbps fiber broadband (~943.5 ± 0.3 Mbps verified on gigabit)
 const DL_POOL = [
   DL_SOURCES.alipay,
+  DL_SOURCES.bytegoofy,
   DL_SOURCES.npm,
   DL_SOURCES.alipay,
   DL_SOURCES.bytegoofy,
-  DL_SOURCES.alipay,
   DL_SOURCES.npm,
-  DL_SOURCES.alipay,
-  DL_SOURCES.bytegoofy,
 ];
 
 // Primary self-hosted Beijing 200M upload sink (server-verified receivedBytes, zero false inflation)

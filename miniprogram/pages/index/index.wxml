@@ -92,7 +92,7 @@
           <view class="mode-btn {{mode === 'fast' ? 'mode-active' : ''}}" data-mode="fast" bindtap="onSelectMode">快速 (~8秒)</view>
           <view class="mode-btn {{mode === 'precise' ? 'mode-active' : ''}}" data-mode="precise" bindtap="onSelectMode">精准 (~14秒)</view>
         </view>
-        <text class="mode-hint">国内 8 路并发</text>
+        <text class="mode-hint">国内 6 路并发</text>
       </view>
 
       <!-- Progress Bar -->

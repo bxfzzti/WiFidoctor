@@ -188,7 +188,7 @@ function createIdleCheckItems() {
   return [
     { id: 'ping', name: '空闲延迟与丢包', desc: '测国内边缘真实 RTT，排查抖动丢包', state: 'idle', status: '待测' },
     { id: 'single', name: '单线程下载', desc: '揪出微丢包、伪千兆与单流掉速', state: 'idle', status: '待测' },
-    { id: 'multi', name: '8 路并发下载', desc: '测清宽带真实应用层吞吐上限', state: 'idle', status: '待测' },
+    { id: 'multi', name: '6 路并发下载', desc: '测清宽带真实应用层吞吐上限', state: 'idle', status: '待测' },
     { id: 'up', name: '并发上传与 Bufferbloat', desc: '满载排队延迟与 4 大场景评级', state: 'idle', status: '待测' },
   ];
 }
@@ -451,6 +451,10 @@ Page({
     }
 
     vibrate('medium');
+    if (this._runner) {
+      this._runner.abort();
+      this._runner = null;
+    }
     this._timeline = [];
     this._livePartial = {};
     const runner = createSpeedRunner();
@@ -593,6 +597,7 @@ Page({
             idleAvg: res.metrics.idleAvg,
             loadedDelta: res.metrics.worstLoadDelta,
             score: self.data.vm.score,
+            diag: res.diag || '',
           }).then(function (rep) {
             if (!rep || !rep.ok || !self.data.vm) return;
             const nextBeat = typeof rep.beatPct === 'number' ? rep.beatPct : self.data.vm.beatPct;
@@ -1004,7 +1009,7 @@ Page({
           vm.grade.level === 'good' ? '#06ad56' : vm.grade.level === 'warn' ? '#d97706' : '#e03e3e';
         const boxes = [
           {
-            label: '国内 8 路下载',
+            label: '国内 6 路下载',
             val: m.down + ' Mbps',
             sub: '单线程 ' + m.singleDown + ' Mbps',
             valColor: '#191919',

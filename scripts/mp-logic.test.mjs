@@ -118,6 +118,25 @@ test('speed engine precision helpers: median latency, byte-conservation integral
   const integral = engine.calcSteadyIntegralMbps(350 * 1e6, 1000, 4500, 0.5);
   assert.equal(integral, 800);
 
+  // Per-slot tick-to-tick steady integral: healthy slots sum accurately, stalled slot penalized cleanly
+  const healthySlots = [
+    { warmupAt: 1050, lastAt: 4850, countedBytes: 76 * 1e6 }, // 160 Mbps
+    { warmupAt: 1120, lastAt: 4920, countedBytes: 76 * 1e6 }, // 160 Mbps
+    { warmupAt: 1080, lastAt: 4880, countedBytes: 114 * 1e6 }, // 240 Mbps
+  ];
+  assert.equal(engine.calcMultiSlotMbps(healthySlots, 1000, 5000), 560);
+
+  // Stalled slot that died at t=2200 (2800ms before end) must use full wall span (3800ms), NOT 1000ms
+  const stalledSlots = [{ warmupAt: 1200, lastAt: 2200, countedBytes: 19 * 1e6 }];
+  assert.equal(engine.calcMultiSlotMbps(stalledSlots, 1000, 5000), 40);
+
+  // 4KB-aligned HTTP Range header generator (guarantees CDN 206 HIT without ?r= query string)
+  const r1 = engine.buildRangeHeader(endpoints.DL_SOURCES.alipay, 123456, 0, 0, true);
+  const r2 = engine.buildRangeHeader(endpoints.DL_SOURCES.alipay, 123456, 1, 0, false);
+  assert.match(r1, /^bytes=\d+-\d+$/);
+  assert.match(r2, /^bytes=\d+-\d+$/);
+  assert.notEqual(r1, r2);
+
   // Upload payload must be exact 512KB pure printable ASCII string
   const payload = engine.getUploadPayload();
   assert.equal(typeof payload, 'string');
@@ -137,7 +156,7 @@ test('endpoints & router guide have valid HTTPS URLs and zero external URLs in c
   assert.ok(endpoints.LEGAL_DOMAINS.request.includes('https://speed-api.dayai.vip'));
   assert.ok(endpoints.LEGAL_DOMAINS.request.length >= 3);
   assert.ok(endpoints.LEGAL_DOMAINS.downloadFile.length >= 3);
-  assert.equal(endpoints.DL_POOL.length, 8);
+  assert.equal(endpoints.DL_POOL.length, 6);
   for (const item of endpoints.DL_POOL) {
     assert.ok(item.url.startsWith('https://'));
     assert.ok(item.size >= 15 * 1024 * 1024, 'DL_POOL must only contain large files (>=15MB) for gigabit saturation');
