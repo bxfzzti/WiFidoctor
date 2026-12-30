@@ -199,44 +199,26 @@
   font-weight: 600;
 }
 
-/* Hero Gauge */
+/* Hero Speedometer Dial Gauge */
 .gauge-box {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 32rpx 0 24rpx;
+  padding: 14rpx 0 18rpx;
 }
 
-.gauge-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 10rpx;
-}
-
-.gauge-num {
-  font-size: 96rpx;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  line-height: 1.04;
-  color: #191919;
-}
-
-.gauge-idle {
-  color: #191919;
-}
-
-.gauge-unit {
-  font-size: 28rpx;
-  color: #888888;
-  font-weight: 600;
+.gauge-canvas {
+  width: 580rpx;
+  height: 400rpx;
+  display: block;
 }
 
 .gauge-sub {
-  margin-top: 12rpx;
+  margin-top: 6rpx;
   font-size: 23rpx;
   color: #666666;
   text-align: center;
+  line-height: 1.4;
 }
 
 /* Compact 4-Column KPI Strip inside Hero Card */

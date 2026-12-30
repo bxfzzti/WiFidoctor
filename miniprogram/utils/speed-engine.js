@@ -907,8 +907,8 @@ function createSpeedRunner() {
 
     const cfg =
       mode === 'precise'
-        ? { pingCount: 8, singleTargetMs: 2500, singleMaxWaitMs: 3600, multiDurMs: 6000, upMs: 5200 }
-        : { pingCount: 5, singleTargetMs: 2100, singleMaxWaitMs: 3200, multiDurMs: 5000, upMs: 4500 };
+        ? { pingCount: 8, singleTargetMs: 2800, singleMaxWaitMs: 3800, multiDurMs: 6000, upMs: 5200 }
+        : { pingCount: 5, singleTargetMs: 2400, singleMaxWaitMs: 3400, multiDurMs: 5000, upMs: 4500 };
 
     const allTimeline = [];
 
@@ -975,7 +975,7 @@ function createSpeedRunner() {
       const dlRes = await runSeamlessDownload(
         {
           singleTargetMs: cfg.singleTargetMs,
-          singleWarmupMs: 650,
+          singleWarmupMs: 900,
           singleMaxWaitMs: cfg.singleMaxWaitMs,
           multiDurMs: cfg.multiDurMs,
           multiWarmupMs: 1100,

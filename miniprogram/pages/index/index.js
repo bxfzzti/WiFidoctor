@@ -25,6 +25,23 @@ const HISTORY_STORAGE_KEY = 'wfd_mp_history_v1';
 const ROOMS = ['当前位置', '客厅', '卧室', '书房', '卫生间'];
 const PLANS = ['不确定', '100M', '200M', '300M', '500M', '1000M'];
 const PAINS = ['例行测速', '速度跑不满', '游戏跳 Ping', '视频卡顿', '偶发断流'];
+const GAUGE_STOPS_DL = [0, 10, 30, 50, 100, 200, 300, 500, 1000];
+const GAUGE_STOPS_UL = [0, 5, 10, 20, 30, 50, 100, 200, 500];
+
+function mapValueToGaugeRatio(val, stops) {
+  const v = Math.max(0, Number(val) || 0);
+  const lastIdx = stops.length - 1;
+  if (v <= stops[0]) return 0;
+  if (v >= stops[lastIdx]) return 1;
+  for (let i = 1; i <= lastIdx; i++) {
+    if (v <= stops[i]) {
+      const span = stops[i] - stops[i - 1];
+      const frac = span > 0 ? (v - stops[i - 1]) / span : 0;
+      return (i - 1 + frac) / lastIdx;
+    }
+  }
+  return 1;
+}
 
 function vibrate(type) {
   try {
@@ -265,6 +282,20 @@ Page({
     this._livePartial = {};
     this._waveInitToken = 0;
     this._waveRetryTimer = null;
+    this._gaugeInitToken = 0;
+    this._gaugeRetryTimer = null;
+    this._gaugeNode = null;
+    this._gaugeSize = null;
+    this._gaugeAnimTimer = null;
+    this._gaugeState = {
+      stage: 'idle',
+      displayVal: 0,
+      targetVal: 0,
+      readout: '0.0',
+      unit: 'Mbps',
+      tag: '准备就绪',
+      pulsePhase: 0,
+    };
 
     let history = [];
     try {
@@ -281,6 +312,7 @@ Page({
   },
 
   onReady() {
+    this.scheduleGaugeDraw(0);
     this.scheduleWaveDraw(0);
   },
 
@@ -293,6 +325,11 @@ Page({
       clearTimeout(this._waveRetryTimer);
       this._waveRetryTimer = null;
     }
+    if (this._gaugeRetryTimer) {
+      clearTimeout(this._gaugeRetryTimer);
+      this._gaugeRetryTimer = null;
+    }
+    this.stopGaugeAnim();
   },
 
   refreshNetworkType() {
@@ -376,8 +413,13 @@ Page({
     const tab = e.currentTarget.dataset.tab;
     if (!tab || tab === this.data.activeTab) return;
     vibrate('light');
+    if (tab !== 'speed') {
+      this.stopGaugeAnim();
+      this._gaugeNode = null;
+    }
     this.setData({ activeTab: tab });
     if (tab === 'speed') {
+      this.scheduleGaugeDraw(0);
       this.scheduleWaveDraw(0);
     }
   },
@@ -442,6 +484,8 @@ Page({
         this._runner.abort();
         this._runner = null;
       }
+      this.stopGaugeAnim();
+      this.updateGaugeDisplay({ stage: 'idle', targetVal: 0, readout: '0.0', unit: 'Mbps', tag: '已停止' });
       this.setData({
         testing: false,
         gaugeUnit: 'Mbps',
@@ -463,6 +507,7 @@ Page({
     const mode = this.data.mode;
     const self = this;
 
+    this.updateGaugeDisplay({ stage: 'ping', targetVal: 0, readout: '...', unit: 'ms', tag: '延迟探测' });
     this.setData({
       testing: true,
       progressPct: 5,
@@ -543,17 +588,27 @@ Page({
             patch.kpi = nextKpi;
           }
           if (ev.stage === 'ping' && Number(ev.liveMs) > 0) {
-            patch.gaugeText = Number(ev.liveMs).toFixed(0);
+            const msTxt = Number(ev.liveMs).toFixed(0);
+            patch.gaugeText = msTxt;
             patch.gaugeUnit = 'ms';
+            self.updateGaugeDisplay({ stage: 'ping', targetVal: 0, readout: msTxt, unit: 'ms', tag: '空闲延迟' });
           } else if (ev.stage !== 'ping' && Number(ev.liveMbps) > 0) {
-            patch.gaugeText = Number(ev.liveMbps).toFixed(1);
+            const spd = Number(ev.liveMbps);
+            const spdTxt = spd.toFixed(1);
+            patch.gaugeText = spdTxt;
             patch.gaugeUnit = 'Mbps';
+            const stageTag =
+              ev.stage === 'single' ? '单流下载' : ev.stage === 'multi' ? '6 路并发' : '并发上传';
+            self.updateGaugeDisplay({ stage: ev.stage, targetVal: spd, readout: spdTxt, unit: 'Mbps', tag: stageTag });
             patch.waveCaption =
               ev.stage === 'single'
                 ? '单流下载 ' + ev.liveMbps + ' Mbps'
                 : ev.stage === 'multi'
                   ? '多线下载 ' + ev.liveMbps + ' Mbps'
                   : '并发上传 ' + ev.liveMbps + ' Mbps';
+          } else if (ev.stage === 'up' && Number(ev.liveMbps) <= 0) {
+            // Smoothly swing dial needle back toward 0 when transitioning from download -> upload
+            self.updateGaugeDisplay({ stage: 'up', targetVal: 0, readout: '...', unit: 'Mbps', tag: '准备上传' });
           }
           self.setData(patch);
           if (self._timeline.length > 1) self.scheduleWaveDraw(0);
@@ -614,6 +669,8 @@ Page({
       .catch(function () {
         if (self._runner !== runner) return;
         self._runner = null;
+        self.stopGaugeAnim();
+        self.updateGaugeDisplay({ stage: 'idle', targetVal: 0, readout: '0.0', unit: 'Mbps', tag: '测速中断' });
         self.setData({
           testing: false,
           gaugeUnit: 'Mbps',
@@ -673,6 +730,14 @@ Page({
 
     const dlPeak = this.computePeakForPhases(['single', 'multi']);
     const ulPeak = this.computePeakForPhases(['up']);
+    const finalDown = Number(m.down || 0);
+    this.updateGaugeDisplay({
+      stage: 'done',
+      targetVal: finalDown,
+      readout: finalDown.toFixed(1),
+      unit: 'Mbps',
+      tag: rank && rank.title ? rank.title : '实测下行',
+    });
 
     this.setData({
       testing: false,
@@ -727,6 +792,256 @@ Page({
       if (phases.indexOf(pt.phase) !== -1 && pt.v > peak) peak = pt.v;
     }
     return Math.round(peak);
+  },
+
+  // =================================================================
+  // CANVAS 2D ANIMATED SPEEDOMETER DIAL GAUGE (Industry Standard 240° Arc)
+  // =================================================================
+  stopGaugeAnim() {
+    if (this._gaugeAnimTimer) {
+      clearInterval(this._gaugeAnimTimer);
+      this._gaugeAnimTimer = null;
+    }
+  },
+
+  updateGaugeDisplay(next) {
+    const gs = this._gaugeState;
+    if (!gs) return;
+    const prevStage = gs.stage;
+    if (next.stage !== undefined) gs.stage = next.stage;
+    if (next.targetVal !== undefined) gs.targetVal = Math.max(0, Number(next.targetVal) || 0);
+    if (next.readout !== undefined) gs.readout = String(next.readout);
+    if (next.unit !== undefined) gs.unit = String(next.unit);
+    if (next.tag !== undefined) gs.tag = String(next.tag);
+
+    // Reset displayVal smoothly when switching into upload scale (different max)
+    if (gs.stage === 'up' && prevStage !== 'up') {
+      gs.displayVal = 0;
+    }
+
+    if (this._gaugeNode && this._gaugeSize) {
+      this.renderGaugeOnCanvas(this._gaugeNode, this._gaugeSize.w, this._gaugeSize.h);
+      this.ensureGaugeAnimLoop();
+    } else {
+      this.scheduleGaugeDraw(0);
+    }
+  },
+
+  ensureGaugeAnimLoop() {
+    const self = this;
+    if (this._gaugeAnimTimer) return;
+    this._gaugeAnimTimer = setInterval(function () {
+      const gs = self._gaugeState;
+      if (!gs || !self._gaugeNode || !self._gaugeSize || self.data.activeTab !== 'speed') {
+        self.stopGaugeAnim();
+        return;
+      }
+      if (gs.stage === 'ping') {
+        gs.pulsePhase = (gs.pulsePhase + 0.14) % (Math.PI * 2);
+        self.renderGaugeOnCanvas(self._gaugeNode, self._gaugeSize.w, self._gaugeSize.h);
+        return;
+      }
+      const diff = gs.targetVal - gs.displayVal;
+      if (Math.abs(diff) <= 0.4) {
+        gs.displayVal = gs.targetVal;
+        self.renderGaugeOnCanvas(self._gaugeNode, self._gaugeSize.w, self._gaugeSize.h);
+        self.stopGaugeAnim();
+        return;
+      }
+      gs.displayVal += diff * 0.24;
+      self.renderGaugeOnCanvas(self._gaugeNode, self._gaugeSize.w, self._gaugeSize.h);
+    }, 33);
+  },
+
+  scheduleGaugeDraw(retryCount) {
+    const attempt = retryCount || 0;
+    const token = (this._gaugeInitToken || 0) + 1;
+    this._gaugeInitToken = token;
+    const self = this;
+
+    const query = wx.createSelectorQuery().in(this);
+    query
+      .select('#gaugeCanvas')
+      .fields({ node: true, size: true })
+      .exec(function (res) {
+        if (self._gaugeInitToken !== token) return;
+        const item = res && res[0];
+        if (!item || !item.node || !item.width || !item.height) {
+          if (attempt < 5) {
+            if (self._gaugeRetryTimer) clearTimeout(self._gaugeRetryTimer);
+            self._gaugeRetryTimer = setTimeout(function () {
+              self._gaugeRetryTimer = null;
+              self.scheduleGaugeDraw(attempt + 1);
+            }, 80);
+          }
+          return;
+        }
+        self._gaugeNode = item.node;
+        self._gaugeSize = { w: item.width, h: item.height };
+        self.renderGaugeOnCanvas(item.node, item.width, item.height);
+        self.ensureGaugeAnimLoop();
+      });
+  },
+
+  renderGaugeOnCanvas(canvas, cssW, cssH) {
+    const gs = this._gaugeState || { stage: 'idle', displayVal: 0, readout: '0.0', unit: 'Mbps', tag: '准备就绪', pulsePhase: 0 };
+    let dpr = 2;
+    try {
+      const winInfo = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
+      if (winInfo && winInfo.pixelRatio) dpr = Math.min(3, winInfo.pixelRatio);
+    } catch (e) {}
+
+    const targetW = Math.round(cssW * dpr);
+    const targetH = Math.round(cssH * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const isUp = gs.stage === 'up';
+    const isPing = gs.stage === 'ping';
+    const stops = isUp ? GAUGE_STOPS_UL : GAUGE_STOPS_DL;
+    const ratio = isPing
+      ? 0.16 + 0.12 * (0.5 + 0.5 * Math.sin(gs.pulsePhase || 0))
+      : mapValueToGaugeRatio(gs.displayVal, stops);
+
+    const cx = cssW / 2;
+    const R = Math.min(cssW * 0.41, cssH * 0.54);
+    const cy = R + 15;
+    const startAng = (150 * Math.PI) / 180;
+    const sweepAng = (240 * Math.PI) / 180;
+    const endAng = startAng + sweepAng;
+    const activeAng = startAng + sweepAng * Math.max(0, Math.min(1, ratio));
+
+    // 1. Soft background arc track
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, startAng, endAng, false);
+    ctx.strokeStyle = '#eceef2';
+    ctx.lineWidth = 12;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // 2. Active gradient arc (WeChat Green-Blue for DL, Warm Amber for UL)
+    if (ratio > 0.004) {
+      const grad = ctx.createLinearGradient(cx - R, cy + R * 0.3, cx + R, cy - R * 0.2);
+      if (isUp) {
+        grad.addColorStop(0, '#ffd177');
+        grad.addColorStop(0.55, '#fa9d3b');
+        grad.addColorStop(1, '#f07c19');
+      } else {
+        grad.addColorStop(0, '#10aeff');
+        grad.addColorStop(0.5, '#07c160');
+        grad.addColorStop(1, '#059c4d');
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, startAng, activeAng, false);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 12;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Subtle glowing halo at active arc tip
+      const tipX = cx + Math.cos(activeAng) * R;
+      const tipY = cy + Math.sin(activeAng) * R;
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 8, 0, Math.PI * 2);
+      ctx.fillStyle = isUp ? 'rgba(250,157,59,0.22)' : 'rgba(7,193,96,0.22)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+
+    // 3. Radial major & minor ticks + crisp scale labels inside the arc
+    const segCount = stops.length - 1;
+    const totalSub = segCount * 4;
+    for (let t = 0; t <= totalSub; t++) {
+      const frac = t / totalSub;
+      const ang = startAng + sweepAng * frac;
+      const isMajor = t % 4 === 0;
+      const passed = frac <= ratio + 0.002 && ratio > 0.004;
+      const rOut = R - 12;
+      const rIn = isMajor ? R - 19 : R - 15.5;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * rOut, cy + Math.sin(ang) * rOut);
+      ctx.lineTo(cx + Math.cos(ang) * rIn, cy + Math.sin(ang) * rIn);
+      ctx.strokeStyle = passed ? (isUp ? '#f09230' : '#07c160') : isMajor ? '#c8ced8' : '#dfe3ea';
+      ctx.lineWidth = isMajor ? 1.8 : 1;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 10px sans-serif';
+    for (let i = 0; i < stops.length; i++) {
+      const frac = i / segCount;
+      const ang = startAng + sweepAng * frac;
+      const rLbl = R - 28;
+      const lx = cx + Math.cos(ang) * rLbl;
+      const ly = cy + Math.sin(ang) * rLbl;
+      const passed = frac <= ratio + 0.002 && ratio > 0.004;
+      ctx.fillStyle = passed ? '#333333' : '#9aa1ad';
+      ctx.fillText(String(stops[i]), lx, ly);
+    }
+
+    // 4. Tapered speedometer needle + center pivot hub (always stays in upper/side arc, never covers lower readout)
+    if (!isPing) {
+      const needleLen = R - 38;
+      const tailLen = 10;
+      const cosA = Math.cos(activeAng);
+      const sinA = Math.sin(activeAng);
+      const perpX = -sinA;
+      const perpY = cosA;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(cx + cosA * needleLen, cy + sinA * needleLen);
+      ctx.lineTo(cx - cosA * tailLen + perpX * 3.4, cy - sinA * tailLen + perpY * 3.4);
+      ctx.lineTo(cx - cosA * tailLen - perpX * 3.4, cy - sinA * tailLen - perpY * 3.4);
+      ctx.closePath();
+      ctx.fillStyle = isUp ? '#fa9d3b' : '#1f2937';
+      ctx.fill();
+      ctx.restore();
+
+      // Pivot hub
+      ctx.beginPath();
+      ctx.arc(cx, cy, 7.2, 0, Math.PI * 2);
+      ctx.fillStyle = isUp ? '#fa9d3b' : '#07c160';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    } else {
+      // Subtle center pulse dot during ping stage
+      const pR = 5 + 2.5 * Math.sin(gs.pulsePhase || 0);
+      ctx.beginPath();
+      ctx.arc(cx, cy, pR + 4, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(7,193,96,0.16)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#07c160';
+      ctx.fill();
+    }
+
+    // 5. Crisp tabular digital readout inside the open lower bay of the 240° dial
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#191919';
+    ctx.font = 'bold 33px sans-serif';
+    ctx.fillText(gs.readout || '0.0', cx, cy + 48);
+
+    // Compact unit + stage label right below readout
+    const subLabel = (gs.unit || 'Mbps') + (gs.tag ? ' · ' + gs.tag : '');
+    ctx.font = '600 11.5px sans-serif';
+    ctx.fillStyle = isUp ? '#d97706' : gs.stage === 'done' || gs.stage === 'multi' || gs.stage === 'single' ? '#07c160' : '#888888';
+    ctx.fillText(subLabel, cx, cy + 67);
   },
 
   // =================================================================

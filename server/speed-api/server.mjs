@@ -81,10 +81,12 @@ function normalizeIsp(raw) {
   const s = String(raw || '');
   if (/电信|Chinanet|China Telecom|CHINATELECOM/i.test(s)) return '中国电信';
   if (/联通|Unicom|CHINA169/i.test(s)) return '中国联通';
-  if (/移动|Mobile|CMNET|CMCC/i.test(s)) return '中国移动';
+  if (/移动|移通|Mobile|CMNET|CMCC/i.test(s)) return '中国移动';
   if (/广电|Broadcast|CBN/i.test(s)) return '中国广电';
   if (/教育|CERNET/i.test(s)) return '教育网';
-  return s.length <= 12 ? s : '';
+  if (/铁通/i.test(s)) return '中国铁通';
+  const last = s.trim().split(/\s+/).pop() || '';
+  return last.length <= 8 ? last : '';
 }
 
 function cleanRegionName(raw) {

@@ -26,20 +26,20 @@ const DL_SOURCES = {
     id: 'alipay',
     url: 'https://gw.alipayobjects.com/os/volans-demo/93211a67-0eed-40ff-8a48-f6c137a88781/MiniProgramStudio-3.1.3.exe',
     size: 175882704,
-    chunk: 73400320, // 70 MB per multi worker (1% tick = 734 KB, zero mid-test respawn)
+    chunk: 115343360, // 110 MB per multi worker (zero mid-test respawn even at 200M/stream)
     singleChunk: 170000000, // ~170 MB for continuous single -> multi slot 0
   },
   npm: {
     id: 'npm',
     url: 'https://cdn.npmmirror.com/packages/monaco-editor/0.52.2/monaco-editor-0.52.2.tgz',
     size: 18441599,
-    chunk: 14680064, // 14 MB (1% tick = 146 KB)
+    chunk: 14680064, // 14 MB (fallback source)
   },
   bytegoofy: {
     id: 'bytegoofy',
     url: 'https://lf3-cdn-tos.bytegoofy.com/obj/douyin-pc-client/7044145585217083655/releases/8293088/1.0.8/win32-ia32/douyin-v1.0.8-win32-ia32-douyin.exe',
     size: 73815928,
-    chunk: 67108864, // 64 MB (1% tick = 671 KB, zero mid-test respawn)
+    chunk: 70254592, // 67 MB per multi worker (zero mid-test respawn)
   },
 };
 
@@ -50,17 +50,17 @@ const DL_URLS = [
   DL_SOURCES.bytegoofy.url,
 ];
 
-// 6-stream balanced pool (2x Alipay + 2x ByteDance + 2x npmmirror):
-// - Strictly <= 2 connections/host (zero iOS NSURLSession per-host queuing)
-// - 6 download + 1 serial loaded ping = 7 total tasks (3 full slots below WeChat's 10-task hard cap)
+// 6-stream zero-respawn large-file pool (3x Alipay 110MB + 3x ByteDance 67MB):
+// - Zero mid-test 14MB file completion/reconnect storms during the 5s steady window
+// - Strictly <= 3 connections/host (below iOS NSURLSession cap) & 6+1=7 total tasks (< WeChat 10-task cap)
 // - Saturates 1000 Mbps fiber broadband (~943.5 ± 0.3 Mbps verified on gigabit)
 const DL_POOL = [
   DL_SOURCES.alipay,
   DL_SOURCES.bytegoofy,
-  DL_SOURCES.npm,
   DL_SOURCES.alipay,
   DL_SOURCES.bytegoofy,
-  DL_SOURCES.npm,
+  DL_SOURCES.alipay,
+  DL_SOURCES.bytegoofy,
 ];
 
 // Primary self-hosted Beijing 200M upload sink (server-verified receivedBytes, zero false inflation)
