@@ -916,7 +916,7 @@ Page({
       : mapValueToGaugeRatio(gs.displayVal, stops);
 
     const cx = cssW / 2;
-    const R = Math.min(cssW * 0.41, cssH * 0.54);
+    const R = Math.min(cssW * 0.41, cssH * 0.52);
     const cy = R + 15;
     const startAng = (150 * Math.PI) / 180;
     const sweepAng = (240 * Math.PI) / 180;
@@ -984,21 +984,22 @@ Page({
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '600 10px sans-serif';
+    ctx.font = '600 9.5px sans-serif';
     for (let i = 0; i < stops.length; i++) {
       const frac = i / segCount;
       const ang = startAng + sweepAng * frac;
-      const rLbl = R - 28;
+      const rLbl = R - 31;
       const lx = cx + Math.cos(ang) * rLbl;
       const ly = cy + Math.sin(ang) * rLbl;
       const passed = frac <= ratio + 0.002 && ratio > 0.004;
       ctx.fillStyle = passed ? '#333333' : '#9aa1ad';
-      ctx.fillText(String(stops[i]), lx, ly);
+      const lblText = stops[i] === 1000 ? '1G' : String(stops[i]);
+      ctx.fillText(lblText, lx, ly);
     }
 
     // 4. Tapered speedometer needle + center pivot hub (always stays in upper/side arc, never covers lower readout)
     if (!isPing) {
-      const needleLen = R - 38;
+      const needleLen = R - 42;
       const tailLen = 10;
       const cosA = Math.cos(activeAng);
       const sinA = Math.sin(activeAng);
@@ -1041,14 +1042,14 @@ Page({
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#191919';
-    ctx.font = 'bold 33px sans-serif';
-    ctx.fillText(gs.readout || '0.0', cx, cy + 48);
+    ctx.font = 'bold 32px sans-serif';
+    ctx.fillText(gs.readout || '0.0', cx, cy + 54);
 
     // Compact unit + stage label right below readout
     const subLabel = (gs.unit || 'Mbps') + (gs.tag ? ' · ' + gs.tag : '');
     ctx.font = '600 11.5px sans-serif';
     ctx.fillStyle = isUp ? '#d97706' : gs.stage === 'done' || gs.stage === 'multi' || gs.stage === 'single' ? '#07c160' : '#888888';
-    ctx.fillText(subLabel, cx, cy + 67);
+    ctx.fillText(subLabel, cx, cy + 73);
   },
 
   // =================================================================

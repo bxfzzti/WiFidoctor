@@ -6,7 +6,7 @@
 // 3. Per-slot tick-to-tick byte-conservation integral (eliminates pre-warmup bleed & 1% callback truncation).
 // 4. Deterministic zero-leak teardown on both download and upload phases (zero zombie ping timers / leftover POSTs).
 // 5. P50 median latency & median jitter (immune to single Wi-Fi scan spikes).
-// 6. 512KB incompressible ASCII string payload + server-verified receivedBytes integral upload sink.
+// 8. 256KB incompressible ASCII string payload + server-verified receivedBytes integral upload sink.
 
 const {
   PING_URLS,
@@ -682,14 +682,14 @@ function runSeamlessDownload(opts, state) {
   });
 }
 
-// 512KB incompressible high-entropy pure printable ASCII payload:
+// 256KB incompressible high-entropy pure printable ASCII payload:
 // Guarantees 100% byte-accurate transmission in wx.request across all iOS/Android WeChat versions
-// (eliminates the wx.request ArrayBuffer + text/plain serialization trap that inflated speeds to 164 Mbps).
+// and doubles ACK granularity vs 512KB to resist transient cross-province packet loss.
 let cachedUpPayload = null;
 function getUploadPayload() {
   if (!cachedUpPayload) {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-    const targetBytes = 512 * 1024;
+    const targetBytes = 256 * 1024;
     const blockLen = 1024;
     const parts = [];
     let x = 2463534242;
@@ -1050,7 +1050,7 @@ function createSpeedRunner() {
               stage: 'up',
               pct: 74 + Math.round(frac * 24),
               liveMbps: mbps,
-              label: '第 4/4 步：512KB 真流量稳态上传 ' + mbps + ' Mbps...',
+              label: '第 4/4 步：真流量稳态上传 ' + mbps + ' Mbps...',
               timeline: allTimeline.concat(seg),
             });
           },

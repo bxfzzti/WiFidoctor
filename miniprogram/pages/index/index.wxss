@@ -209,7 +209,7 @@
 
 .gauge-canvas {
   width: 580rpx;
-  height: 400rpx;
+  height: 416rpx;
   display: block;
 }
 

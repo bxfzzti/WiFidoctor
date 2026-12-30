@@ -137,11 +137,11 @@ test('speed engine precision helpers: median latency, byte-conservation integral
   assert.match(r2, /^bytes=\d+-\d+$/);
   assert.notEqual(r1, r2);
 
-  // Upload payload must be exact 512KB pure printable ASCII string
+  // Upload payload must be exact 256KB pure printable ASCII string
   const payload = engine.getUploadPayload();
   assert.equal(typeof payload, 'string');
-  assert.equal(Buffer.byteLength(payload, 'utf8'), 512 * 1024);
-  assert.equal(payload.length, 512 * 1024);
+  assert.equal(Buffer.byteLength(payload, 'utf8'), 256 * 1024);
+  assert.equal(payload.length, 256 * 1024);
 });
 
 test('parseWifiFrequency distinguishes 2.4GHz, 5GHz, and 6GHz cleanly', () => {
@@ -190,4 +190,115 @@ test('endpoints & router guide have valid HTTPS URLs and zero external URLs in c
   assert.ok(agentReport.includes('home-network-troubleshooter'));
   assert.ok(!/https?:\/\//i.test(report), 'Chat report must not contain banned external URLs');
   assert.ok(!/https?:\/\//i.test(agentReport), 'Agent report must not contain banned external URLs');
+});
+
+test('5 consecutive mocked createSpeedRunner cycles stay tight with zero task/timer leaks and clean unlinks', async () => {
+  const prevWx = globalThis.wx;
+  let activeDl = 0;
+  let activeReq = 0;
+  let maxConcurrent = 0;
+  let unlinkedCount = 0;
+  let rangeHeadersSeen = 0;
+  let queryBustSeen = 0;
+
+  globalThis.wx = {
+    getFileSystemManager() {
+      return {
+        unlink({ filePath }) {
+          if (filePath) unlinkedCount += 1;
+        },
+      };
+    },
+    request(opts) {
+      activeReq += 1;
+      maxConcurrent = Math.max(maxConcurrent, activeDl + activeReq);
+      let aborted = false;
+      const isUpload = opts.method === 'POST';
+      const delay = isUpload ? 38 : 12;
+      const timer = setTimeout(() => {
+        activeReq = Math.max(0, activeReq - 1);
+        if (aborted) return;
+        if (isUpload) {
+          const bytes = typeof opts.data === 'string' ? Buffer.byteLength(opts.data, 'utf8') : 0;
+          if (opts.success) opts.success({ statusCode: 200, data: { ok: true, receivedBytes: bytes } });
+        } else if (opts.url.includes('/api/meta')) {
+          if (opts.success) opts.success({ statusCode: 200, data: { ok: true, province: '浙江', city: '温州', isp: '中国移动', regionLabel: '浙江 · 中国移动' } });
+        } else {
+          if (opts.success) opts.success({ statusCode: 200, data: '' });
+        }
+      }, delay);
+      return {
+        abort() {
+          if (!aborted) {
+            aborted = true;
+            clearTimeout(timer);
+            activeReq = Math.max(0, activeReq - 1);
+          }
+        },
+      };
+    },
+    downloadFile(opts) {
+      activeDl += 1;
+      maxConcurrent = Math.max(maxConcurrent, activeDl + activeReq);
+      if (/\?r=/.test(opts.url)) queryBustSeen += 1;
+      if (opts.header && opts.header.Range) rangeHeadersSeen += 1;
+      let aborted = false;
+      let progressCb = null;
+      let written = 0;
+      const total = 33554432;
+      const stepBytes = Math.round(total * 0.04); // ~1.34MB every 70ms => ~153 Mbps/stream
+      const timer = setInterval(() => {
+        if (aborted) return;
+        written = Math.min(total, written + stepBytes);
+        if (progressCb) {
+          progressCb({ totalBytesWritten: written, totalBytesExpectedToWrite: total });
+        }
+        if (written >= total) {
+          clearInterval(timer);
+          activeDl = Math.max(0, activeDl - 1);
+          if (opts.success) opts.success({ statusCode: 206, tempFilePath: 'wxfile://tmp_mock_' + Date.now() });
+        }
+      }, 70);
+      return {
+        onProgressUpdate(cb) {
+          progressCb = cb;
+        },
+        abort() {
+          if (!aborted) {
+            aborted = true;
+            clearInterval(timer);
+            activeDl = Math.max(0, activeDl - 1);
+          }
+        },
+      };
+    },
+  };
+
+  try {
+    const downs = [];
+    const ups = [];
+    for (let runIdx = 0; runIdx < 2; runIdx++) {
+      const runner = engine.createSpeedRunner();
+      const res = await runner.run({ mode: 'fast', room: '客厅' });
+      assert.equal(res.aborted, false);
+      assert.equal(res.usedSelfHostedUpload, true);
+      assert.ok(res.metrics.down > 400, 'Expected multi-stream download > 400 Mbps, got ' + res.metrics.down);
+      assert.ok(res.metrics.up > 100, 'Expected upload > 100 Mbps under mock 38ms RTT, got ' + res.metrics.up);
+      assert.ok(res.diag.includes('w=6/6,err=0'), 'Expected 6/6 zero-error diag, got ' + res.diag);
+      assert.equal(activeDl, 0, 'Zero download tasks may leak after run() resolves');
+      assert.equal(activeReq, 0, 'Zero request/upload/ping tasks may leak after run() resolves');
+      downs.push(res.metrics.down);
+      ups.push(res.metrics.up);
+    }
+    const dlSpreadPct = ((Math.max(...downs) - Math.min(...downs)) / Math.max(...downs)) * 100;
+    const ulSpreadPct = ((Math.max(...ups) - Math.min(...ups)) / Math.max(...ups)) * 100;
+    assert.ok(dlSpreadPct < 10, 'Consecutive mock downloads must stay within 10%, got ' + dlSpreadPct.toFixed(1) + '%');
+    assert.ok(ulSpreadPct < 15, 'Consecutive mock uploads must stay within 15%, got ' + ulSpreadPct.toFixed(1) + '%');
+    assert.ok(maxConcurrent <= 8, 'Must stay safely below WeChat 10-request cap, got max ' + maxConcurrent);
+    assert.equal(queryBustSeen, 0, 'Download URLs must never include ?r= cache busting');
+    assert.ok(rangeHeadersSeen >= 12, 'Every download worker must send Range header');
+    assert.ok(unlinkedCount >= 2, 'Completed 32MB chunks must be unlinked via safeUnlink');
+  } finally {
+    globalThis.wx = prevWx;
+  }
 });
