@@ -26,8 +26,8 @@ const DL_SOURCES = {
     id: 'alipay',
     url: 'https://gw.alipayobjects.com/os/volans-demo/93211a67-0eed-40ff-8a48-f6c137a88781/MiniProgramStudio-3.1.3.exe',
     size: 175882704,
-    chunk: 115343360, // 110 MB per multi worker (zero mid-test respawn even at 200M/stream)
-    singleChunk: 170000000, // ~170 MB for continuous single -> multi slot 0
+    chunk: 33554432, // 32 MB self-cleaning chunk (completes & unlinks temp file cleanly; 1% = 335 KB)
+    singleChunk: 67108864, // 64 MB for continuous single -> multi slot 0
   },
   npm: {
     id: 'npm',
@@ -39,7 +39,7 @@ const DL_SOURCES = {
     id: 'bytegoofy',
     url: 'https://lf3-cdn-tos.bytegoofy.com/obj/douyin-pc-client/7044145585217083655/releases/8293088/1.0.8/win32-ia32/douyin-v1.0.8-win32-ia32-douyin.exe',
     size: 73815928,
-    chunk: 70254592, // 67 MB per multi worker (zero mid-test respawn)
+    chunk: 33554432, // 32 MB self-cleaning chunk (completes & unlinks temp file cleanly; 1% = 335 KB)
   },
 };
 

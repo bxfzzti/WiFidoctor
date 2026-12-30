@@ -501,6 +501,8 @@ Page({
     }
     this._timeline = [];
     this._livePartial = {};
+    // Force fresh Canvas 2D handle resolution on every test start (prevents iOS stale node after wx:if re-layout)
+    this._gaugeNode = null;
     const runner = createSpeedRunner();
     this._runner = runner;
     const room = this.data.currentRoom;
@@ -731,6 +733,8 @@ Page({
     const dlPeak = this.computePeakForPhases(['single', 'multi']);
     const ulPeak = this.computePeakForPhases(['up']);
     const finalDown = Number(m.down || 0);
+    // Re-resolve Canvas handle after result cards mount so iOS never freezes on a detached node
+    this._gaugeNode = null;
     this.updateGaugeDisplay({
       stage: 'done',
       targetVal: finalDown,
@@ -836,21 +840,25 @@ Page({
         self.stopGaugeAnim();
         return;
       }
-      if (gs.stage === 'ping') {
-        gs.pulsePhase = (gs.pulsePhase + 0.14) % (Math.PI * 2);
+      try {
+        if (gs.stage === 'ping') {
+          gs.pulsePhase = (gs.pulsePhase + 0.28) % (Math.PI * 2);
+          self.renderGaugeOnCanvas(self._gaugeNode, self._gaugeSize.w, self._gaugeSize.h);
+          return;
+        }
+        const diff = gs.targetVal - gs.displayVal;
+        if (Math.abs(diff) <= 0.5) {
+          gs.displayVal = gs.targetVal;
+          self.renderGaugeOnCanvas(self._gaugeNode, self._gaugeSize.w, self._gaugeSize.h);
+          self.stopGaugeAnim();
+          return;
+        }
+        gs.displayVal += diff * 0.36;
         self.renderGaugeOnCanvas(self._gaugeNode, self._gaugeSize.w, self._gaugeSize.h);
-        return;
-      }
-      const diff = gs.targetVal - gs.displayVal;
-      if (Math.abs(diff) <= 0.4) {
-        gs.displayVal = gs.targetVal;
-        self.renderGaugeOnCanvas(self._gaugeNode, self._gaugeSize.w, self._gaugeSize.h);
+      } catch (e) {
         self.stopGaugeAnim();
-        return;
       }
-      gs.displayVal += diff * 0.24;
-      self.renderGaugeOnCanvas(self._gaugeNode, self._gaugeSize.w, self._gaugeSize.h);
-    }, 33);
+    }, 66);
   },
 
   scheduleGaugeDraw(retryCount) {
@@ -884,6 +892,7 @@ Page({
   },
 
   renderGaugeOnCanvas(canvas, cssW, cssH) {
+    if (!canvas || !cssW || !cssH) return;
     const gs = this._gaugeState || { stage: 'idle', displayVal: 0, readout: '0.0', unit: 'Mbps', tag: '准备就绪', pulsePhase: 0 };
     let dpr = 2;
     try {
@@ -891,14 +900,12 @@ Page({
       if (winInfo && winInfo.pixelRatio) dpr = Math.min(3, winInfo.pixelRatio);
     } catch (e) {}
 
-    const targetW = Math.round(cssW * dpr);
-    const targetH = Math.round(cssH * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
+    // Reset backing buffer + ctx.scale(dpr, dpr) (proven iOS WeChat Canvas 2D pattern; avoids setTransform quirks)
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
     const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!ctx) return;
+    ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, cssW, cssH);
 
     const isUp = gs.stage === 'up';

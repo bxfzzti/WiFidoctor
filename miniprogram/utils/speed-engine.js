@@ -371,6 +371,7 @@ function runSeamlessDownload(opts, state) {
     let multiLastByteAt = 0;
     let multiCountedBytes = 0;
     let workerErrorCount = 0;
+    let firstErrorReason = '';
 
     let domainError = '';
     const workerLastBytes = {};
@@ -502,7 +503,7 @@ function runSeamlessDownload(opts, state) {
       slotRespawns[slotIdx] = respawnCount + 1;
 
       const isSingleSlot = slotIdx === 0 && respawnCount === 0;
-      const rangeVal = buildRangeHeader(spec, runSeed, slotIdx, respawnCount, isSingleSlot);
+      const rangeVal = fallbackFlag ? '' : buildRangeHeader(spec, runSeed, slotIdx, respawnCount, isSingleSlot);
       const header = { 'Cache-Control': 'no-cache' };
       if (rangeVal) header.Range = rangeVal;
 
@@ -529,6 +530,7 @@ function runSeamlessDownload(opts, state) {
             if (running && !state.aborted) spawnWorker(slotIdx, fallbackFlag);
           } else {
             workerErrorCount += 1;
+            if (!firstErrorReason) firstErrorReason = 'http' + status + '_' + spec.id;
             safeUnlink(tempPath);
             if (running && !state.aborted && !fallbackFlag) {
               spawnWorker(slotIdx, true);
@@ -539,6 +541,9 @@ function runSeamlessDownload(opts, state) {
           const msg = err && err.errMsg ? String(err.errMsg) : '';
           if (running && !state.aborted && !/abort/i.test(msg)) {
             workerErrorCount += 1;
+            if (!firstErrorReason) {
+              firstErrorReason = msg.replace(/^downloadFile:fail\s*/i, '').replace(/[^A-Za-z0-9_ :.-]/g, '').slice(0, 40);
+            }
           }
           if (running && !state.aborted && /domain/i.test(msg)) {
             domainError = msg;
@@ -613,6 +618,7 @@ function runSeamlessDownload(opts, state) {
         activeSlots: activeSlotCount,
         poolSize: pool.length,
         workerErrors: workerErrorCount,
+        firstErrorReason: firstErrorReason,
         domainError: domainError,
         loaded: calcStats(loadedPings),
         loadedCount: loadedPings.length,
@@ -656,6 +662,10 @@ function runSeamlessDownload(opts, state) {
         if (deltaBytes > 0) {
           const raw = (deltaBytes * 8 * GOODPUT_FACTOR) / (spanSec * 1e6);
           smoothDlMbps = smoothDlMbps > 0 ? +(smoothDlMbps * 0.55 + raw * 0.45).toFixed(1) : +raw.toFixed(1);
+          liveMbps = smoothDlMbps;
+        } else if (smoothDlMbps > 0.5) {
+          // Gently decay displayed speed if stream stalls instead of freezing stale peak forever
+          smoothDlMbps = +(smoothDlMbps * 0.85).toFixed(1);
           liveMbps = smoothDlMbps;
         }
       }
@@ -907,8 +917,8 @@ function createSpeedRunner() {
 
     const cfg =
       mode === 'precise'
-        ? { pingCount: 8, singleTargetMs: 2800, singleMaxWaitMs: 3800, multiDurMs: 6000, upMs: 5200 }
-        : { pingCount: 5, singleTargetMs: 2400, singleMaxWaitMs: 3400, multiDurMs: 5000, upMs: 4500 };
+        ? { pingCount: 8, singleTargetMs: 2600, singleMaxWaitMs: 3600, multiDurMs: 5400, upMs: 5000 }
+        : { pingCount: 5, singleTargetMs: 2000, singleMaxWaitMs: 3000, multiDurMs: 4200, upMs: 4400 };
 
     const allTimeline = [];
 
@@ -975,10 +985,10 @@ function createSpeedRunner() {
       const dlRes = await runSeamlessDownload(
         {
           singleTargetMs: cfg.singleTargetMs,
-          singleWarmupMs: 900,
+          singleWarmupMs: 750,
           singleMaxWaitMs: cfg.singleMaxWaitMs,
           multiDurMs: cfg.multiDurMs,
-          multiWarmupMs: 1100,
+          multiWarmupMs: 1000,
           pingUrl: pingRes.activeUrl,
           onPhaseChange: function (nextPhase, singleMbps, seg) {
             if (nextPhase === 'multi') {
@@ -1074,7 +1084,8 @@ function createSpeedRunner() {
         ',mb=' +
         (dlRes.totalMB || 0) +
         ',up=' +
-        (upRes.usedSelfHosted ? 'self' : 'fb');
+        (upRes.usedSelfHosted ? 'self' : 'fb') +
+        (dlRes.firstErrorReason ? ',e=' + dlRes.firstErrorReason : '');
 
       return {
         aborted: false,
